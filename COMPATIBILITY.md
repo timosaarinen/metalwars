@@ -96,13 +96,15 @@ from the client. The addon leaves restricted cooldowns unknown.
 
 Paladins see a red **SEAL** warning on an attackable target when no seal is
 active. While a seal is active, a small white timer shows its remaining seconds and
-grows during the last five. It shows `?` when the expiration is restricted.
-A timer refreshes the indicator ten times a second, because `UNIT_AURA` payloads
-can be secret and are then ignored. The client
-marks `C_UnitAuras.GetAuraDataByIndex` as `SecretWhenUnitAuraRestricted` [5],
-so a scan of every buff loses a verdict as soon as one unrelated buff is
+grows during the last five. A grey `?` means the seal state is unknown. A
+ticker refreshes the indicator ten times a second, because `UNIT_AURA` payloads
+can be secret and are then ignored.
+
+**Out of combat the indicator reads auras.** The client marks
+`C_UnitAuras.GetAuraDataByIndex` as `SecretWhenUnitAuraRestricted` [5], so a
+scan of every buff loses its verdict as soon as one unrelated buff is
 restricted. The indicator therefore queries each seal directly with
-`C_UnitAuras.GetPlayerAuraBySpellID` and `GetAuraDataBySpellName`, which return
+`C_UnitAuras.GetPlayerAuraBySpellID` and `GetAuraDataBySpellName`. Both return
 results only for auras the client allows as public (`RequiresNonSecretAura`).
 Absence of a seal is shown only if all of these conditions hold:
 
@@ -112,11 +114,28 @@ Absence of a seal is shown only if all of these conditions hold:
   the localized seal name.
 - Every lookup returns a public `nil`.
 
-A secret seal, a failed lookup or an unreadable spellbook leaves the state
-unknown, and `/mw status` reports the reason. Every status change is written to
-a bounded diagnostic log of 500 lines with at most 200 bytes each. The log is saved
-in `MetalWarsDB` and printed with `/mw dump`. A failed refresh clears the text
-instead of leaving a stale warning or timer on screen.
+A readable aura also teaches the seal's full duration. The duration is saved per
+seal name in `MetalWarsDB.sealDurations`.
+
+**In combat, aura data is restricted, so the indicator reads none.** It counts down
+from the last expiration it read before combat, using `GetTime`. If an aura read fails
+out of combat, it keeps that estimate in the same way. The player's own
+`UNIT_SPELLCAST_SUCCEEDED` events keep the estimate current:
+
+- A public seal spell ID restarts the timer with the learned duration. If the
+  duration has not been learned yet, 30 seconds is used.
+- A restricted spell ID is ignored if `C_Secrets.ShouldUnitSpellCastBeSecret`
+  shows that seal casts stay public. Otherwise it makes the state unknown.
+- Death clears the seal.
+
+Judgement does not consume a seal in Forever [7], so it does not affect the
+estimate. A seal dispelled in combat goes unnoticed until combat ends.
+
+`/mw status` reports the current state and its source. Every status change and
+every player cast is written to a bounded diagnostic log of 500 lines with at
+most 200 bytes each. The log is saved in `MetalWarsDB` and printed with
+`/mw dump`. A failed refresh clears the text instead of leaving a stale warning
+or timer on screen.
 
 ## WSG and flag information
 
@@ -181,7 +200,8 @@ implied.
   in WSG to verify which cooldowns and loss-of-control types remain public.
 - **Seal indicator:** on a level-19 Paladin, target an enemy without a seal,
   then cast each learned seal, including lower ranks. Check the warning, the
-  countdown and its removal in and out of combat and inside WSG. Record
+  countdown and its removal in and out of combat and inside WSG. Recast a seal
+  in combat and compare the estimated timer with Blizzard's buff timer. Record
   `/mw status` and `/dump C_Secrets.ShouldAurasBeSecret()` with
   `/dump C_Secrets.ShouldSpellAuraBeSecret(20154)` each time.
 - **Flag position:** observe pickup, death/drop, return, capture, and a UI reload

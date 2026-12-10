@@ -28,6 +28,7 @@ for name in ("SetSize ClearAllPoints SetFrameStrata SetClampedToScreen SetMovabl
 end
 function Frame:SetScript(name, callback) self.scripts[name] = callback end
 function Frame:RegisterEvent(name) self.events[name] = true end
+function Frame:RegisterUnitEvent(name, unit) self.events[name] = true; self.unit = unit end
 function Frame:UnregisterEvent(name) self.events[name] = nil end
 function Frame:SetText(value) self.text = value end
 function Frame:SetTextHeight(height) self.textHeight = height end
@@ -500,34 +501,40 @@ controls = {}
 fire("LOSS_OF_CONTROL_UPDATE", "player")
 expectEscape(nil, "preview returned after real crowd control ended")
 
--- Unrelated restricted buffs must not hide the seal warning; secret seals stay unknown.
+-- Seal indicator: aura reads out of combat, own-cast estimate in combat.
 local now, auras, secretAuras = 100, {}, {}
 function GetTime() return now end
 names[20154], names[1311649] = "Seal of Righteousness", "Localized Fury"
 book[#book + 1] = entry(20288, names[20154], 18)
-C_Secrets = {ShouldSpellAuraBeSecret = function(id) return secretAuras[id] or false end}
-C_UnitAuras = {
-    GetAuraDataByIndex = function() return secret end,
-    GetPlayerAuraBySpellID = function(id) return auras[id] end,
-    GetAuraDataBySpellName = function(unit, name, filter)
-        assert(unit == "player" and filter == "HELPFUL")
-        return auras[name]
-    end,
+C_Secrets = {
+    ShouldSpellAuraBeSecret = function(id) return secretAuras[id] or false end,
+    ShouldUnitSpellCastBeSecret = function(unit) assert(unit == "player"); return false end,
 }
-state.attackable = true
+local function playerAura(id) return auras[id] end
+local function auraByName(unit, name, filter)
+    assert(unit == "player" and filter == "HELPFUL")
+    return auras[name]
+end
+C_UnitAuras = {GetAuraDataByIndex = function() return secret end,
+    GetPlayerAuraBySpellID = playerAura, GetAuraDataBySpellName = auraByName}
+state.attackable, state.combat = true, false
+fire("PLAYER_REGEN_ENABLED")
 -- The class changed to paladin after ADDON_LOADED; the indicator must have started then.
 local sealFrame = MW.sealFrame
 check(sealFrame, "seal indicator did not start when the class became readable")
 local sealTicker = tickers[#tickers]
 check(sealTicker and sealTicker.interval <= 1, "seal state is not refreshed at least every second")
 local function tick() sealTicker.callback() end
+local function cast(id) fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-guid", id) end
 fire("SPELLS_CHANGED")
 local sealLabel = sealFrame and sealFrame.label
 local function red() return sealLabel.color[1] == 1 and sealLabel.color[2] < 0.5 end
+local function gray() return sealLabel.color[1] < 1 and sealLabel.color[1] == sealLabel.color[3] end
 check(sealLabel and sealLabel.text == "SEAL" and red(), "restricted unrelated buffs or late class hid the seal warning")
-auras[20288] = {spellId = 20288, name = secret, expirationTime = 108}
+auras[20288] = {spellId = 20288, name = secret, expirationTime = 108, duration = 20}
 fire("UNIT_AURA", "player")
-check(sealLabel.text == "8" and sealLabel.textHeight == 20 and not red(), "small white seal timer was not shown")
+check(sealLabel.text == "8" and sealLabel.textHeight == 20 and not red() and not gray(), "small white seal timer was not shown")
+check(MW.db.sealDurations[names[20154]] == 20, "seal duration was not learned from the aura")
 now = 104
 tick()
 check(sealLabel.text == "4.0", "readable seal countdown was not shown")
@@ -539,27 +546,65 @@ check(sealLabel.text == "1.0" and sealLabel.textHeight > height, "countdown did 
 auras[20288] = nil
 tick()
 check(sealLabel.text == "SEAL" and sealLabel.textHeight == 32 and red(), "timer missed a removed seal")
-auras[20288] = {spellId = 20288, expirationTime = secret}
-fire("UNIT_AURA", "player")
-check(sealLabel.text == "?", "active seal with restricted expiration was not shown as unknown")
-auras[20288] = nil
-auras[names[1311649]] = {expirationTime = 109}
-fire("UNIT_AURA", "player")
-check(sealLabel.text == "2.0", "seal rank found only by name was missed")
+
+-- In combat the indicator never reads auras and counts down on its own clock.
+now = 110
+auras[20288] = {spellId = 20288, expirationTime = 130, duration = 20}
+tick()
+check(sealLabel.text == "20", "seal timer before combat was not shown")
+state.combat = true
+fire("PLAYER_REGEN_DISABLED")
+local function noAuraRead() error("aura data read in combat") end
+C_UnitAuras.GetPlayerAuraBySpellID, C_UnitAuras.GetAuraDataBySpellName = noAuraRead, noAuraRead
+now = 126
+tick()
+check(sealLabel.text == "4.0" and MW.sealStatus:match("combat estimate"), "combat estimate did not count down")
+now = 131
+tick()
+check(sealLabel.text == "SEAL" and red(), "combat estimate did not expire into the warning")
+cast(20288)
+check(sealLabel.text == "20", "seal cast in combat did not restart the timer with the learned duration")
+cast(853)
+check(sealLabel.text == "20", "non-seal cast changed the seal estimate")
+cast(secret)
+check(sealLabel.text == "20", "restricted non-seal cast discarded the estimate")
+local castLog = table.concat(MW:LogLines(), "\n")
+check(castLog:match("%[cast%] 20288 Seal of Righteousness") and castLog:match("%[cast%] 853 Hammer of Justice")
+    and castLog:match("%[cast%] restricted spell ID"), "player casts were not logged")
+cast(1311649)
+check(sealLabel.text == "30", "unlearned seal did not use the default duration")
+C_Secrets.ShouldUnitSpellCastBeSecret = function() return true end
+cast(secret)
+check(sealLabel.text == "?" and gray(), "a possibly hidden seal cast kept a stale estimate")
+cast(20288)
+fire("PLAYER_DEAD")
+check(sealLabel.text == "SEAL", "death did not clear the seal")
+state.combat = false
+fire("PLAYER_REGEN_ENABLED")
+C_UnitAuras.GetPlayerAuraBySpellID, C_UnitAuras.GetAuraDataBySpellName = playerAura, auraByName
 auras = {}
+tick()
+check(sealLabel.text == "SEAL" and MW.sealStatus:match("aura read"), "aura reads did not resume after combat")
+
+-- Restricted aura data out of combat keeps the estimate instead of hiding the timer.
+auras[20288] = {spellId = 20288, expirationTime = now + 12, duration = 20}
+tick()
 secretAuras[20288] = true
-fire("UNIT_AURA", "player")
-check(sealLabel.text == "", "secret seal aura was treated as proof of absence")
+tick()
+check(sealLabel.text == "12" and MW.sealStatus:match("estimate; seal auras restricted"), "restricted read dropped the estimate")
+now = now + 13
+tick()
+check(sealLabel.text == "SEAL", "restricted estimate did not expire")
 secretAuras[20288] = nil
-auras[21082] = secret
-fire("UNIT_AURA", "player")
-check(sealLabel.text == "", "restricted seal lookup was treated as proof of absence")
+auras[20288] = {spellId = 20288, expirationTime = secret}
+tick()
+check(sealLabel.text == "?" and gray(), "active seal with restricted expiration was not shown as unknown")
 -- A secret table passes issecretvalue but throws when indexed.
 local locked = setmetatable({}, {__index = function() error("secret table indexed") end})
 function canaccesstable(value) return value ~= locked end
-auras[21082] = locked
+auras = {[21082] = locked}
 tick()
-check(sealLabel.text == "" and MW.sealStatus:match("restricted"), "secret aura table was indexed")
+check(sealLabel.text == "?" and MW.sealStatus:match("restricted"), "secret aura table was indexed")
 canaccesstable = nil
 now = 100
 auras = {
@@ -571,17 +616,17 @@ C_UnitAuras.GetAuraDuration = function(unit, id)
     assert(unit == "player" and id == 42)
     return {GetRemainingDuration = function() return objectRemaining end}
 end
-fire("UNIT_AURA", "player")
+tick()
 check(sealLabel.text == "20", "outgoing seal masked a fresh seal during overlap")
 auras[1311649] = nil
 objectRemaining = 2.5
-fire("UNIT_AURA", "player")
+tick()
 check(sealLabel.text == "2.5", "public duration object did not recover the countdown")
 objectRemaining = secret
-fire("UNIT_AURA", "player")
+tick()
 check(sealLabel.text == "?", "restricted duration object produced a countdown")
 auras = {}
-fire("UNIT_AURA", "player")
+tick()
 check(sealLabel.text == "SEAL" and sealLabel.textHeight == 32, "warning did not reset after seal removal")
 -- An unexpected failure must clear the display instead of freezing the last text.
 local clock = GetTime

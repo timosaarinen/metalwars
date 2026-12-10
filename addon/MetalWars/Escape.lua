@@ -294,16 +294,21 @@ local sealIDs = {
     [1311647] = true, [1311649] = true, [1311654] = true, [1311656] = true,
     [20375] = true, [20164] = true, [20165] = true, [20166] = true,
 }
+-- Used for a seal cast in combat until its real duration has been read from the aura out of combat.
+local DEFAULT_SEAL_DURATION = 30
 
 -- Seal names find every learned rank; absence is proven only for ranks we can name.
 local function sealSpells()
-    local names, ids = {}, {}
+    local names, ids, nameOf = {}, {}, {}
     for id in pairs(sealIDs) do
         ids[id] = true
         local name = C_Spell and MW:Read(C_Spell.GetSpellName, id)
-        if type(name) == "string" and name ~= "" then names[name] = true end
+        if type(name) == "string" and name ~= "" then
+            names[name] = true
+            nameOf[id] = name
+        end
     end
-    local spells = { names = names, ids = ids, complete = false }
+    local spells = { names = names, ids = ids, nameOf = nameOf, complete = false }
     local book = C_SpellBook
     if not next(names) or not book or not Enum or not Enum.SpellBookSpellBank or not Enum.SpellBookItemType then
         return spells
@@ -325,6 +330,7 @@ local function sealSpells()
                 if not MW:IsPlain(name) or not MW:IsPlain(kind) or not MW:IsPlain(id) then return spells end
                 if names[name] and kind == Enum.SpellBookItemType.Spell and type(id) == "number" then
                     ids[id] = true
+                    nameOf[id] = name
                 end
             end
         end
@@ -347,14 +353,22 @@ local function sealTimeLeft(aura, now)
     end
 end
 
+local function sealDuration(aura)
+    local duration = aura.duration
+    if MW:IsPlain(duration) and type(duration) == "number" and duration > 0 and duration <= 3600 then
+        return duration
+    end
+end
+
 -- Query each seal directly: an unrelated restricted buff says nothing about seals.
 -- A public nil from these lookups proves absence only for an aura the client reports as public.
+-- Returns remaining seconds, false for no seal, or nil plus a reason; then the seal name and full duration.
 local function readSeal(spells)
     local auras, secrets = C_UnitAuras, C_Secrets
     if not auras or not auras.GetPlayerAuraBySpellID then return nil, "aura API unavailable" end
     if not secrets or not secrets.ShouldSpellAuraBeSecret then return nil, "aura secrecy API unavailable" end
     local now = GetTime()
-    local restricted, found, remaining
+    local restricted, found, remaining, sealName, fullDuration
     local function inspect(key, ok, aura)
         if not ok then
             restricted = restricted or ("lookup failed: " .. key)
@@ -364,7 +378,12 @@ local function readSeal(spells)
             found = true
             local timed, left = pcall(sealTimeLeft, aura, now)
             -- Overlapping seals can leave the outgoing aura active beside the fresh one.
-            if timed and type(left) == "number" and (not remaining or left > remaining) then remaining = left end
+            if timed and type(left) == "number" and (not remaining or left > remaining) then
+                remaining = left
+                local measured, duration = pcall(sealDuration, aura)
+                sealName = type(key) == "string" and key or spells.nameOf[key]
+                fullDuration = measured and duration or nil
+            end
         end
     end
     for id in pairs(spells.ids) do
@@ -379,7 +398,7 @@ local function readSeal(spells)
             inspect(name, pcall(auras.GetAuraDataBySpellName, "player", name, "HELPFUL"))
         end
     end
-    if remaining then return remaining end
+    if remaining then return remaining, nil, sealName, fullDuration end
     if found then return nil, "seal active; expiration unavailable or restricted" end
     if restricted then return nil, "seal auras restricted by the client (" .. restricted .. ")" end
     if not spells.complete then return nil, "seal spell names or spellbook unavailable" end
@@ -395,6 +414,8 @@ end
 -- Class can be unreadable at ADDON_LOADED, so Core calls this again on PLAYER_ENTERING_WORLD.
 function MW:InitSealIndicator()
     if self.class ~= "PALADIN" or self.sealFrame then return end
+    if type(self.db.sealDurations) ~= "table" then self.db.sealDurations = {} end
+    local durations = self.db.sealDurations
     local frame = CreateFrame("Frame", nil, UIParent)
     self.sealFrame = frame
     frame:SetSize(200, 80)
@@ -427,28 +448,79 @@ function MW:InitSealIndicator()
         MW:Log("seal", "spell scan " .. (fresh.complete and "complete" or "incomplete") .. ", " .. count ..
             " IDs; using " .. (spells == fresh and "new" or "previous") .. " list")
     end
-    local function indicator()
-        if not spells.complete and GetTime() - scanned >= 1 then rescan() end
-        local left, reason = readSeal(spells)
-        if left == nil then
-            -- An active seal with a restricted expiration still shows that the indicator is alive.
-            if reason:match("^seal active") then return reason, "?", 20, false end
-            return reason
-        end
-        -- The timer always shows; the warning needs an attackable target.
-        if left == false then
-            if MW:Read(UnitCanAttack, "player", "target") ~= true then
-                return "no seal; no attackable target or target state unavailable"
-            end
-            return "no seal; warning shown", "SEAL", 32, true
-        end
-        if left <= 0 then return "waiting for expired seal to clear" end
-        if left >= 5 then return "seal timer shown", string.format("%d", math.ceil(left)), 20, false end
-        return "seal countdown shown", string.format("%.1f", left), math.floor(32 + (5 - left) * 6.4), false
+
+    -- Seal model: aura reads set it out of combat; in combat our own casts and the clock advance it.
+    -- Judgement does not consume a seal in Forever. A dispel in combat is not seen until combat ends.
+    local seal = { known = false }
+    local function forget(reason)
+        if seal.known then MW:Log("seal", "state unknown: " .. reason) end
+        seal.known, seal.expires = false, nil
     end
+    local function learn(name, duration)
+        if name and duration and durations[name] ~= duration then
+            durations[name] = duration
+            MW:Log("seal", "learned duration " .. name .. " = " .. duration .. "s")
+        end
+    end
+    local function sealCast(id)
+        local name = spells.nameOf[id]
+        local learned = name and durations[name]
+        local valid = type(learned) == "number" and learned > 0 and learned <= 3600
+        seal.known, seal.expires = true, GetTime() + (valid and learned or DEFAULT_SEAL_DURATION)
+        MW:Log("seal", "cast " .. tostring(name or id) .. "; estimate " ..
+            (valid and learned .. "s learned" or DEFAULT_SEAL_DURATION .. "s default"))
+    end
+    local function castMayHideSeal()
+        local secrets = C_Secrets
+        if not secrets or not secrets.ShouldUnitSpellCastBeSecret then return true end
+        for id in pairs(spells.ids) do
+            if MW:Read(secrets.ShouldUnitSpellCastBeSecret, "player", id) ~= false then return true end
+        end
+        return false
+    end
+
+    local function indicator()
+        local now = GetTime()
+        if not spells.complete and now - scanned >= 1 then rescan() end
+        local source
+        if MW:IsInCombat() then
+            -- Never read aura data in combat; it is restricted there.
+            source = "combat estimate"
+        else
+            local left, reason, name, duration = readSeal(spells)
+            if type(left) == "number" then
+                seal.known, seal.expires = true, now + left
+                learn(name, duration)
+                source = "aura read"
+            elseif left == false then
+                seal.known, seal.expires = true, nil
+                source = "aura read"
+            elseif reason:match("^seal active") then
+                seal.known, seal.expires = false, nil
+                source = reason
+            else
+                source = "estimate; " .. reason
+            end
+        end
+        if not seal.known then return "seal state unknown [" .. source .. "]", "?", 20, "unknown" end
+        local left = seal.expires and seal.expires - now
+        if not left or left <= 0 then
+            -- The timer always shows; the warning needs an attackable target.
+            if MW:Read(UnitCanAttack, "player", "target") ~= true then
+                return "no seal; no attackable target [" .. source .. "]"
+            end
+            return "no seal; warning shown [" .. source .. "]", "SEAL", 32, "warning"
+        end
+        if left >= 5 then
+            return "seal timer shown [" .. source .. "]", string.format("%d", math.ceil(left)), 20, "timer"
+        end
+        return "seal countdown shown [" .. source .. "]", string.format("%.1f", left),
+            math.floor(32 + (5 - left) * 6.4), "timer"
+    end
+    local colors = { warning = {1, 0.15, 0.15}, timer = {1, 1, 1}, unknown = {0.6, 0.6, 0.6} }
     local lastStatus
     local function refresh()
-        local ok, status, display, height, warning = pcall(indicator)
+        local ok, status, display, height, kind = pcall(indicator)
         if not ok then
             -- Never leave stale text behind after a failed read.
             status, display = "error: " .. tostring(status), nil
@@ -460,17 +532,37 @@ function MW:InitSealIndicator()
                 flag(C_Secrets and C_Secrets.ShouldAurasBeSecret) .. ")")
         end
         if height then setSize(height) end
-        if warning then label:SetTextColor(1, 0.15, 0.15) else label:SetTextColor(1, 1, 1) end
+        local color = colors[kind] or colors.timer
+        label:SetTextColor(color[1], color[2], color[3])
         label:SetText(display or "")
     end
     for _, event in ipairs({
         "PLAYER_TARGET_CHANGED", "UNIT_AURA", "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED",
-        "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED",
+        "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED", "PLAYER_DEAD",
     }) do
         frame:RegisterEvent(event)
     end
-    frame:SetScript("OnEvent", function(_, event, unit)
-        if event == "UNIT_AURA" and (not MW:IsPlain(unit) or unit ~= "player") then return end
+    frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    frame:SetScript("OnEvent", function(_, event, unit, _, spellID)
+        if event == "UNIT_SPELLCAST_SUCCEEDED" then
+            -- Every player cast is logged so combat estimates can be checked afterwards.
+            if MW:IsPlain(spellID) then
+                local name = spells.nameOf[spellID] or (C_Spell and MW:Read(C_Spell.GetSpellName, spellID))
+                MW:Log("cast", tostring(spellID) .. " " .. tostring(name or "?") .. " (combat " ..
+                    flag(InCombatLockdown) .. ")")
+                if spells.nameOf[spellID] then sealCast(spellID) end
+            else
+                local hidden = castMayHideSeal()
+                MW:Log("cast", "restricted spell ID (combat " .. flag(InCombatLockdown) .. "); " ..
+                    (hidden and "a seal cast could be hidden" or "seal casts stay public, ignored"))
+                if hidden then forget("restricted cast might have been a seal") end
+            end
+        elseif event == "PLAYER_DEAD" then
+            seal.known, seal.expires = true, nil
+            MW:Log("seal", "player died; seal cleared")
+        elseif event == "UNIT_AURA" and (not MW:IsPlain(unit) or unit ~= "player") then
+            return
+        end
         if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
             anchor()
         end
