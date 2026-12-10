@@ -1,18 +1,20 @@
 # MetalWars
 
-A small **WoW Forever** addon for **level-19 Warsong Gulch**, starting with warrior and paladin. It includes **Flagstack**, a falling-block game for the quiet moments while holding a flag.
+A small **WoW Forever** addon with a combat spell ring, a **level-19 Warsong Gulch** toolkit and the **Flagstack** falling-block game.
 
 **0.1.0 alpha.** Source checked against Forever **1.60.1 / Interface 16001**. Lua tests and packaging checks run locally and in GitHub Actions. **Not yet tested inside the live Forever client.** The current API sources and the first in-game checklist are in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 [Download and manual installation](https://timosaarinen.github.io/metalwars/) · [Tagged alpha downloads](https://github.com/timosaarinen/metalwars/releases) · [Report a problem](https://github.com/timosaarinen/metalwars/issues)
 
-## What's in the first version
+## Features
 
+- A third-person spell ring with translucent native icons for **Mage, Warrior, Druid, Paladin and Hunter**. Learned spells appear when usable and in range. In-range cooldowns occupy the same slots as countdowns.
+- A crowd-control escape prompt above the player for every class. It shows a ready racial such as **Will of the Forsaken** first, then a ready equipped PvP trinket that covers the effect. The icon shows the hotkey when it finds the ability or item on a bound Blizzard action button.
 - A movable helper panel that appears automatically in WSG. `/mw` opens it elsewhere; `/mw auto` returns to automatic visibility.
 - Warrior reminders for **Charge, Hamstring, Shield Bash, Disarm, Bloodrage and Shield Block**.
 - Paladin reminders for **Blessing of Freedom, Hammer of Justice, Purify, Lay on Hands, Blessing of Protection and Divine Protection**.
 - Known-spell checks and the client's own cooldown widgets. Unlearned spells are dimmed. A `?` means the client could not expose a cooldown. Icons do not judge range, resources, stance or whether casting is currently possible.
-- A carrier reminder when a readable flag aura is observed, plus `/mw flag` for an explicit manual reminder. Hidden aura data is shown as **unconfirmed**, never as proof that you are not carrying.
+- A WSG minimap for your position and your team's flag when the client provides coordinates, with a sample preview outside matches.
 - **Flagstack:** 10×20 board, seven-bag pieces, next/ghost piece, wall kicks, soft/hard drop, score, levels and a saved personal best.
 
 Flagstack starts paused. **Combat, death, player combat events, changing worlds and WSG objective messages close and pause it.** Typing pauses it. It releases keyboard capture on pause/hide, and reopening always requires a deliberate **Resume** click. The unfinished board survives hiding within the current UI session; only the personal best persists across logins. It cannot guarantee detection of an approaching enemy or decide when a flag is capturable.
@@ -29,7 +31,7 @@ The addon has no dependencies, gameplay automation, chat broadcasting, telemetry
    World of Warcraft/_forever_/Interface/AddOns/MetalWars/MetalWars.toc
    ```
 
-4. Restart the game, enable **MetalWars** at character selection, log in and type `/mw help`.
+4. Restart the game, enable **MetalWars** at character selection and log in.
 5. Try `/mw` and `/mw blocks` outside combat first. Then follow the short in-client checklist in [COMPATIBILITY.md](COMPATIBILITY.md). Run `/mw status` when reporting errors.
 
 For updates, replace the old addon folder while WoW is closed. Keep your `WTF` folder so settings and the personal best survive. Do not enable an out-of-date addon blindly after a client update: check the target interface and release notes.
@@ -41,13 +43,20 @@ For updates, replace the old addon folder while WoW is closed. Keep your `WTF` f
 | `/mw` or `/metalwars` | Toggle the helper panel |
 | `/mw show` / `/mw hide` | Explicitly show / hide it |
 | `/mw auto` | Restore automatic WSG visibility |
-| `/mw flag` | Toggle the session-only manual carrier reminder |
+| `/mw map` | Toggle the WSG map preview outside a match |
+| `/mw ring` | Toggle the spell ring |
+| `/mw escape` | Toggle the crowd-control escape prompt |
+| `/mw escape test [fear\|stun]` | Preview a fear or stun prompt for three seconds out of combat |
+| `/mw ring alpha 0.42` | Set the icon opacity |
+| `/mw ring size 38` | Set the icon size |
+| `/mw ring radius 102` | Set the ring radius |
+| `/mw ring offset 0 -42` | Move the ring center relative to screen center |
+| `/mw ring reset` | Restore the default ring layout |
 | `/mw blocks` or `/mw game` | Open / close Flagstack |
 | `/mw reset` | Reset the HUD position |
 | `/mw status` | Print client version, interface, class and map diagnostics |
-| `/mw help` | Show help |
 
-Drag the HUD header to move it. Flagstack has its own movable window. Click **Resume**, then use **← / →** to move, **↑** to rotate, **↓** to soft-drop and **Space** to hard-drop. **P** pauses and releases keyboard capture; click **Resume** to continue. **Escape** closes the game. It never changes character key bindings.
+Drag the WSG HUD by its title to move it. In Flagstack, click **Resume**, then use **← / →** to move, **↑** to rotate, **↓** to soft-drop and **Space** to hard-drop. **P** pauses and releases keyboard capture. Click **Resume** to continue. **Escape** closes the game.
 
 ## Development
 
@@ -66,7 +75,7 @@ If Lua is unavailable, `python3 -m pip install lupa` and `python3 scripts/check.
 | `addon/MetalWars/` | The whole addon; its TOC is the load-order authority |
 | `Core.lua` | Events, public-state guards, commands and session state |
 | `Classes.lua` | The small warrior/paladin toolkit |
-| `HUD.lua` | Movable panel and native cooldown widgets |
+| `HUD.lua` | WSG panel, native cooldown widgets and Mage target range |
 | `Blocks.lua` | Pure falling-block model, independently testable |
 | `Game.lua` | Game UI and keyboard lifecycle |
 | `docs/` | Static download/install page |

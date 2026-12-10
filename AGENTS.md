@@ -1,6 +1,7 @@
 # MetalWars development
 
-Keep the addon small, dependency-free and focused on level-19 Warsong Gulch.
+Keep MetalWars a small, dependency-free WoW Forever addon. Keep the Warsong
+Gulch toolkit focused on level 19.
 Runtime code lives in `addon/MetalWars`; TOC order is authoritative. Read
 `COMPATIBILITY.md` before changing WoW APIs. Forever is not Classic Era.
 
@@ -11,6 +12,13 @@ Runtime code lives in `addon/MetalWars`; TOC order is authoritative. Read
 - No automatic casting, targeting, movement, equipment swapping or anti-AFK.
 - Use `python3 scripts/check.py` (Lua 5.1), or `--lupa` with Lupa's Lua 5.1 runtime.
   Keep tests focused on meaningful state/input/packaging regressions.
+- After every addon runtime change, deploy the checked files to the active
+  Forever client's `Interface/AddOns/MetalWars` with `scripts/sync-dev.ps1`
+  and report the build ID for `/mw status`. Use the running client's install
+  path when available and the registered Forever path when it is closed.
+  The player can pick up Lua-only updates with `/reload`. If the TOC or file
+  list changes, update the install while WoW is closed and launch it again.
+  A release ZIP alone does not complete local deployment.
 - Live-client validation is pending until someone actually performs and records
   it. A mock API test or successful package build is not in-game validation.
 - Do not vendor Blizzard's exported UI code or add runtime frameworks. Reference

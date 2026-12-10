@@ -13,6 +13,7 @@ from package import ADDON, ROOT, build, metadata
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lupa", action="store_true", help="use optional Python lupa.lua51 instead of a Lua CLI")
+    parser.add_argument("--runtime-only", action="store_true", help="run Lua checks without generating ZIPs")
     args = parser.parse_args()
     os.chdir(ROOT)
     version, files = metadata()
@@ -32,6 +33,9 @@ def main():
         run(f"assert(loadfile('addon/MetalWars/{name}'))")
     for path in sorted((ROOT / "tests").glob("test_*.lua")):
         run(f"dofile('tests/{path.name}')")
+    if args.runtime_only:
+        print("Lua syntax and addon tests passed.")
+        return
     archive = build(site=True)
     with zipfile.ZipFile(archive) as package:
         paths = set(package.namelist())

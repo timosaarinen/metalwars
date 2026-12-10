@@ -15,8 +15,8 @@ end
 
 local function button(parent, x, text, callback)
     local value = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    value:SetSize(108, 24)
-    value:SetPoint("BOTTOMLEFT", x, 48)
+    value:SetSize(168, 24)
+    value:SetPoint("BOTTOMLEFT", x, 16)
     value:SetText(text)
     value:SetScript("OnClick", callback)
     return value
@@ -35,7 +35,7 @@ end
 
 function Game:Pause(reason)
     if self.model then self.model.paused = true end
-    self.reason = reason or "Paused - click Resume to continue."
+    self.reason = reason or "Paused"
     self:ReleaseKeyboard()
     if self.frame then self:Render() end
 end
@@ -47,9 +47,9 @@ end
 
 function Game:Resume()
     if not self:Allowed() then self:Interrupt("Paused for combat or death."); return end
-    if self.model.over then self.reason = "Game over - click New game."; self:Render(); return end
+    if self.model.over then self:Render(); return end
     self.model.paused = false
-    self.reason = "Playing - P pauses. Esc closes."
+    self.reason = "Playing"
     self.frame:SetPropagateKeyboardInput(true)
     self.frame:EnableKeyboard(true)
     self:Render()
@@ -58,7 +58,7 @@ end
 function Game:NewGame()
     if not self:Allowed() then self:Interrupt(); return end
     self.model:Reset()
-    self:Pause("New game - click Resume to start.")
+    self:Pause()
 end
 
 function Game:Render()
@@ -102,7 +102,7 @@ function Game:Render()
     self.best:SetText(tostring(MW.db and MW.db.bestScore or model.score))
     self.resume:SetText(model.paused and "Resume" or "Pause")
     if model.over then
-        self.reason = "Game over - click New game."
+        self.reason = "Game over"
         self:ReleaseKeyboard()
     end
     self.status:SetText(self.reason)
@@ -111,11 +111,11 @@ end
 function Game:KeyDown(key)
     if not self:Allowed() then self:Interrupt("Paused for combat or death."); return end
     if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then
-        self:Pause("Paused while typing - click Resume.")
+        self:Pause("Paused while typing")
         return
     end
     local handled = true
-    if key == "ESCAPE" then self:Interrupt("Paused - click Resume to continue.")
+    if key == "ESCAPE" then self:Interrupt()
     elseif key == "P" then self:Pause()
     elseif key == "LEFT" then self.model:Move(-1)
     elseif key == "RIGHT" then self.model:Move(1)
@@ -134,7 +134,7 @@ function Game:Init()
     if self.frame then return end
     local frame = CreateFrame("Frame", "MetalWarsFlagstack", UIParent, "BackdropTemplate")
     self.frame = frame
-    frame:SetSize(390, 526)
+    frame:SetSize(390, 494)
     frame:SetPoint("CENTER", UIParent, "CENTER", 210, 0)
     frame:SetFrameStrata("DIALOG")
     frame:SetClampedToScreen(true)
@@ -147,7 +147,6 @@ function Game:Init()
     frame:SetBackdropColor(0.025, 0.035, 0.055, 0.97)
     frame:SetBackdropBorderColor(0.35, 0.42, 0.53, 1)
     label(frame, "GameFontNormalLarge", 18, -18, "FLAGSTACK")
-    label(frame, "GameFontDisableSmall", 162, -23, "METALWARS / SIDE GAME")
     self.status = label(frame, "GameFontHighlightSmall", 18, -51, "")
     self.status:SetWidth(350)
 
@@ -179,20 +178,10 @@ function Game:Init()
         texture:SetSize(CELL - 2, CELL - 2)
         self.nextCells[i] = texture
     end
-    local controls = label(frame, "GameFontHighlightSmall", 222, -338,
-        "Left / Right: move\nUp: rotate\nDown: soft drop\nSpace: hard drop\nP: pause\nEsc: close")
-    controls:SetSpacing(6)
-    controls:SetWidth(151)
-
     self.resume = button(frame, 18, "Resume", function()
         if self.model.paused then self:Resume() else self:Pause() end
     end)
-    button(frame, 141, "New game", function() self:NewGame() end)
-    button(frame, 264, "Close", function() self:Interrupt() end)
-    local footnote = label(frame, "GameFontDisableSmall", 18, -491,
-        "Combat, damage and WSG objective alerts close the game.\nYour character stays in the battleground.")
-    footnote:SetWidth(354)
-    footnote:SetSpacing(3)
+    button(frame, 204, "New game", function() self:NewGame() end)
 
     frame:SetScript("OnKeyDown", function(_, key) self:KeyDown(key) end)
     frame:SetScript("OnKeyUp", function()
@@ -207,14 +196,14 @@ function Game:Init()
         if not self:Allowed() then self:Interrupt("Paused for combat or death."); return end
         if self.model and not self.model.paused then
             if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then
-                self:Pause("Paused while typing - click Resume.")
+                self:Pause("Paused while typing")
             elseif self.model:Tick(elapsed) then
                 self:Render()
             end
         end
     end)
     self.model = Blocks.New()
-    self:Pause("Click Resume to start. The battlefield comes first.")
+    self:Pause()
     frame:Hide()
 end
 
@@ -226,6 +215,6 @@ function Game:Toggle()
     end
     self:Init()
     if self.frame:IsShown() then self:Interrupt(); return end
-    self:Pause(self.model.over and "Game over - click New game." or "Click Resume when ready.")
+    self:Pause()
     self.frame:Show()
 end

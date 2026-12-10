@@ -4,29 +4,35 @@ local _, MW = ...
 -- Rank IDs are ordered highest first; never assume Classic cooldown durations.
 MW.Classes = {
     WARRIOR = {
-        hint = "Peel with Hamstring. Keep a shield handy for Shield Bash / Shield Block.",
         spells = {
-            { ids = { 100 }, label = "Charge", note = "Check stance and range on your action bar." },
-            { ids = { 1715 }, label = "Hamstring", note = "A peel / pursuit reminder; no cooldown does not mean usable." },
-            { ids = { 72 }, label = "Shield Bash", note = "Requires a shield and the appropriate stance." },
-            { ids = { 676 }, label = "Disarm", note = "Check your stance before using it." },
-            { ids = { 2687 }, label = "Bloodrage", note = "Resource tool; read the live spell tooltip." },
-            { ids = { 2565 }, label = "Shield Block", note = "Requires a shield and the appropriate stance." },
+            { ids = { 100 }, label = "Charge" },
+            { ids = { 1715 }, label = "Hamstring" },
+            { ids = { 72 }, label = "Shield Bash" },
+            { ids = { 676 }, label = "Disarm" },
+            { ids = { 2687 }, label = "Bloodrage" },
+            { ids = { 2565 }, label = "Shield Block" },
         },
     },
     PALADIN = {
-        hint = "Support the carrier with Freedom and Purify. Check immunity before carrying.",
         spells = {
-            { ids = { 1044 }, label = "Freedom", note = "Keep an eye on the flag carrier." },
-            { ids = { 853 }, label = "Justice", note = "A control tool for peeling or stopping a runner." },
-            { ids = { 1152 }, label = "Purify", note = "Read the live tooltip for dispel types; this is not Cleanse." },
-            { ids = { 633 }, label = "Lay on Hands", note = "The live client supplies its cooldown, not Classic values." },
-            { ids = { 1022 }, label = "Protection", caution = true,
-                note = "Flag-carrier caution: immunity can conflict with carrying. Check the current client behavior." },
-            { ids = { 5573, 498 }, label = "Divine Prot.", caution = true,
-                note = "Flag-carrier caution: immunity can conflict with carrying. Check the current client behavior." },
+            { ids = { 1044 }, label = "Freedom" },
+            { ids = { 853 }, label = "Justice" },
+            { ids = { 1152 }, label = "Purify" },
+            { ids = { 633 }, label = "Lay on Hands" },
+            { ids = { 1022 }, label = "Protection" },
+            { ids = { 5573, 498 }, label = "Divine Prot." },
         },
     },
+}
+
+-- Hostile-target candidates, in clockwise order from the top of the ring.
+-- IDs identify spell families. The live spellbook supplies the learned rank.
+MW.RingSpells = {
+    MAGE = { 133, 2136, 116 },                 -- Fireball, Fire Blast, Frostbolt
+    WARRIOR = { 100, 1715, 772, 72, 676 },     -- Charge, Hamstring, Rend, Shield Bash, Disarm
+    DRUID = { 5176, 8921, 339, 1082, 1822 },   -- Wrath, Moonfire, Entangling Roots, Claw, Rake
+    PALADIN = { 20271, 679, 853, 24275 },      -- Judgement, Holy Strike, Hammer of Justice, Hammer of Wrath
+    HUNTER = { 3044, 1978, 5116, 2643, 75 },   -- Arcane Shot, Serpent Sting, Concussive Shot, Multi-Shot, Auto Shot
 }
 
 function MW:KnownSpell(entry)

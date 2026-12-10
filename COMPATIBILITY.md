@@ -61,33 +61,65 @@ Production callers should check capability availability and handle API errors
 without interrupting the rest of the addon. A failed display is unavailable;
 it does not establish that a spell is ready.
 
+## Spell ring
+
+The ring uses `C_Spell.SpellHasRange` to exclude spells without a range
+threshold and requires a public `true` from
+`C_Spell.IsSpellInRange(spellID, "target")`. A ready icon also requires public
+usability from `C_Spell.IsSpellUsable`. The cooldown widget displays the duration
+object with the global cooldown excluded. The texture receives the duration
+object's active flag through the native alpha setter without inspecting it in
+Lua. The spellbook supplies learned ranks and localized names.
+[Spell definitions][range-api] and [spellbook definitions][spellbook-api].
+
+[range-api]: https://github.com/reckhou/WoWBlzCode/blob/0723e3af9e304e1fee7e34c45f97d666d14dfc6d/Forever/BlizzardInterfaceCode/Interface/AddOns/Blizzard_APIDocumentationGenerated/SpellDocumentation.lua#L878-L892
+[spellbook-api]: https://github.com/reckhou/WoWBlzCode/blob/0723e3af9e304e1fee7e34c45f97d666d14dfc6d/Forever/BlizzardInterfaceCode/Interface/AddOns/Blizzard_APIDocumentationGenerated/SpellBookDocumentation.lua
+
 **No cooldown durations are hardcoded.** For example, Blizzard's Forever
 paladin notes change Lay on Hands from one hour to twenty minutes [7]. The
 client, learned rank, and current talents determine the display.
 
+## Crowd-control escape prompt
+
+The escape prompt reads the player's active loss-of-control entries from
+[`C_LossOfControl`][loc-api]. It uses a small set of spell IDs to distinguish
+mechanics that share a loss-of-control type and identifies equipped PvP
+trinkets by their on-use spell. [BreakFree's Forever data notes][breakfree-data]
+document the on-use spell IDs and the distinction between all-purpose
+trinkets and class-specific Insignias. A prompt requires readable readiness
+from the client. The addon leaves restricted cooldowns unknown.
+
+[loc-api]: https://github.com/reckhou/WoWBlzCode/blob/0723e3af9e304e1fee7e34c45f97d666d14dfc6d/Forever/BlizzardInterfaceCode/Interface/AddOns/Blizzard_APIDocumentationGenerated/LossOfControlDocumentation.lua
+[breakfree-data]: https://www.curseforge.com/wow/addons/breakfree/files/9365914
+
+## Seal indicator
+
+Paladins see a red **SEAL** warning on an attackable target when no seal is
+active, and a growing countdown during a seal's last five seconds. The client
+marks `C_UnitAuras.GetAuraDataByIndex` as `SecretWhenUnitAuraRestricted` [5],
+so a scan of every buff loses a verdict as soon as one unrelated buff is
+restricted. The indicator therefore queries each seal directly with
+`C_UnitAuras.GetPlayerAuraBySpellID` and `GetAuraDataBySpellName`, which return
+results only for auras the client allows as public (`RequiresNonSecretAura`).
+Absence of a seal is shown only if all of these conditions hold:
+
+- `C_Secrets.ShouldSpellAuraBeSecret` returns a public `false` for every seal
+  ID being checked [9].
+- The ID list includes every learned rank. Ranks are found in the spellbook by
+  the localized seal name.
+- Every lookup returns a public `nil`.
+
+A secret seal, a failed lookup or an unreadable spellbook leaves the state
+unknown, and `/mw status` reports the reason.
+
 ## WSG and flag information
 
-The initial compatibility constants are WSG instance ID **489**, Warsong Flag
-aura **23333**, and Silverwing Flag aura **23335**. These are established Classic
-identifiers and are also reported by current Forever client-data sites. They
-remain **pending a live Forever WSG check**: the research did not retrieve a
-current Blizzard data-table export proving those three identifiers.
-
 `GetInstanceInfo()` exposes the instance ID as its eighth result. Check the
-instance type as well as the ID. Manual panel access remains useful if a future
-client changes the map identifier.
-
-`C_UnitAuras.GetPlayerAuraBySpellID` is explicitly documented as requiring a
-non-secret aura and as subject to unit-aura restrictions [5]. Guard calls and
-refuse secret results before comparisons. A restricted call, an error, or an
-unreadable result must not become a confident “not carrying” state. A readable
-flag aura can establish that the player is carrying; lack of a readable aura
-does not always establish the opposite. Manual flag mode is a user-supplied
-reminder, and must be labelled as such.
-
-The first version should leave authoritative flag positions, carrier identity,
-and capture readiness to the game's own UI. Check immunity behavior in-game
-before treating any paladin flag-carrier reminder as a verified Forever rule.
+instance type as well as the ID. The HUD checks for `pvp` and WSG instance
+**489**. The minimap uses the current UI map ID and samples the reported flag
+position via `C_PvP.GetBattlefieldFlagPosition`. Compare the marker with the
+actual flag across both factions, including while the flag is dropped. Missing
+or unreadable coordinates clear the marker. The preview uses sample positions.
 
 ## Level-19 warrior and paladin toolkit
 
@@ -127,19 +159,34 @@ implied.
   Purify, and Lay on Hands. Check both trained Divine Protection ranks where
   applicable. Ensure cooldown display follows the client and does not substitute
   a hardcoded Classic duration.
+- **Spell ring:** on a level-10 Mage, cross the range boundaries of Fireball,
+  Frostbolt and Fire Blast and compare with Blizzard's action bar. Cast Fire
+  Blast in range and check that the countdown replaces the icon until it is
+  ready. Check low mana, target clearing, and layout settings across reload.
+  Repeat on Warrior, Druid, Paladin and Hunter, including stance, form and
+  minimum-range behavior where applicable.
 - **WSG detection:** enter a 10–19 match, record `/dump GetInstanceInfo()`, check
   automatic panel visibility, and leave/re-enter. Ensure manual panel access
   still works outside the detected instance.
-- **Flag state:** observe pickup, death/drop, return, capture, and a UI reload
-  while carrying. Compare the addon with Blizzard's objective display. Check
-  manual flag mode and its reset behavior. An unreadable/restricted aura must
-  appear as unknown rather than confirmed absent.
+- **Escape prompt:** duel on an Undead with Will of the Forsaken and an
+  equipped PvP trinket. Check fear with the racial ready and on cooldown,
+  then stun, Polymorph, Sap, a root, silence and disarm. Check item swaps,
+  cooldown recovery, effect removal and death. Repeat with a non-Undead and
+  in WSG to verify which cooldowns and loss-of-control types remain public.
+- **Seal indicator:** on a level-19 Paladin, target an enemy without a seal,
+  then cast each learned seal, including lower ranks. Check the warning, the
+  countdown and its removal in and out of combat and inside WSG. Record
+  `/mw status` and `/dump C_Secrets.ShouldAurasBeSecret()` with
+  `/dump C_Secrets.ShouldSpellAuraBeSecret(20154)` each time.
+- **Flag position:** observe pickup, death/drop, return, capture, and a UI reload
+  while carrying. Compare the minimap with Blizzard's map and a known flag
+  location. Check that the marker clears when coordinates become unavailable.
 - **Flagstack interruption:** start and pause a game, then enter combat, take
   damage, die, receive a WSG objective announcement, and change zones. Check
   that interruption pauses the game and relinquishes its input immediately;
   returning to safety must not silently resume it. Check normal WoW movement,
   chat, Escape, close/reopen, score persistence, and deliberate resume.
-- **Secret-value resilience:** repeat the cooldown and aura checks during an
+- **Secret-value resilience:** repeat the cooldown and minimap checks during an
   actual PvP encounter with Lua errors enabled. If an API is blocked, the rest
   of the addon and WoW controls must continue to function.
 
@@ -166,3 +213,5 @@ review cannot replace these live checks.
 8. Blizzard, [Combat Philosophy and Addon Disarmament in Midnight](https://news.blizzard.com/en-us/article/24246290/combat-philosophy-and-addon-disarmament-in-midnight).
    This explains the design of secret values; the Forever API export above is
    the evidence that the restrictions exist in the target client.
+9. Blizzard's exported [function index with secret predicates](https://github.com/reckhou/WoWBlzCode/blob/0723e3af9e304e1fee7e34c45f97d666d14dfc6d/index/Forever/functions.txt),
+   including `C_Secrets.ShouldSpellAuraBeSecret`.

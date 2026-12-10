@@ -1,8 +1,8 @@
 local addonName, MW = ...
 
 MW.version = "0.1.0"
+MW.buildID = "release"
 MW.interface = 16001
-MW.manualCarrier = false -- Session-only: never restore a stale flag claim on login.
 MW.forceHUD = nil
 
 function MW:IsPlain(value)
@@ -22,7 +22,7 @@ end
 
 function MW:IsInCombat()
     if self.combat then return true end
-    local locked = self:Read(C_RestrictedActions and C_RestrictedActions.InCombatLockdown)
+    local locked = self:Read(InCombatLockdown)
     local fighting = self:Read(UnitAffectingCombat, "player")
     -- Fail closed if the client cannot tell us whether keyboard capture is safe.
     return locked ~= false or fighting ~= false
@@ -47,32 +47,12 @@ function MW:RefreshContext()
     self.level = self:Read(UnitLevel, "player")
 end
 
-function MW:CarrierState()
-    if self.manualCarrier then return "manual" end
-    if not self.inWSG then return "outside" end
-    local getAura = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
-    if not getAura then return "unknown" end
-    for _, id in ipairs({ 23333, 23335 }) do
-        local ok, aura = pcall(getAura, id)
-        if ok and self:IsPlain(aura) and aura ~= nil then return "observed" end
-    end
-    -- A hidden/missing aura is not proof that the player has no flag.
-    return "unknown"
-end
-
 function MW:InterruptGame(reason)
     if self.Game then self.Game:Interrupt(reason) end
 end
 
-function MW:ToggleFlag()
-    self.manualCarrier = not self.manualCarrier
-    if self.manualCarrier then self.forceHUD = true end
-    self:Print(self.manualCarrier and "Manual flag reminder on." or "Manual flag reminder off.")
-    self.HUD:Refresh()
-end
-
 function MW:Command(input)
-    local command = (input or ""):lower():match("^%s*(%S*)")
+    local command, args = (input or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
     if command == "" or command == "show" then
         self.forceHUD = command == "show" or not self.HUD.frame:IsShown()
         self.HUD:Refresh()
@@ -85,8 +65,16 @@ function MW:Command(input)
         self.HUD:Refresh()
     elseif command == "blocks" or command == "game" then
         self.Game:Toggle()
-    elseif command == "flag" then
-        self:ToggleFlag()
+    elseif command == "ring" or command == "range" then
+        self.SpellRing:Command(args)
+    elseif command == "escape" then
+        self.EscapePrompt:Command(args)
+    elseif command == "map" then
+        if not self.inWSG then
+            self.HUD.previewMap = not self.HUD.previewMap
+            if self.HUD.previewMap then self.forceHUD = true end
+            self.HUD:Refresh()
+        end
     elseif command == "reset" then
         self.db.position = nil
         self.HUD:ResetPosition()
@@ -98,14 +86,12 @@ function MW:Command(input)
         end
         self:Print("v" .. self.version .. "; client " .. plain(build[2]) ..
             "; build " .. plain(build[3]) .. "; interface " .. plain(build[5]))
+        self:Print("Addon build ID " .. self.buildID)
+        self:Print("Seal indicator: " .. (self.sealStatus or "not initialized (paladin only)"))
         self:Print("Class " .. plain(self.class) .. "; level " .. plain(self.level) ..
-            "; instance " .. plain(self.instanceID) .. "; flag " .. self:CarrierState())
+            "; instance " .. plain(self.instanceID))
         self:Print("Cooldown API: " .. (C_Spell and C_Spell.GetSpellCooldownDuration and "available" or "missing") ..
             ". Source-checked alpha; live Forever validation pending.")
-    else
-        self:Print("/mw — toggle HUD; /mw auto — WSG visibility; /mw blocks — Flagstack")
-        self:Print("/mw flag — manual carrier reminder; /mw reset — move HUD home; /mw status — diagnostics")
-        self:Print("Drag the HUD header. Cooldown icons are informational; use your normal action bars.")
     end
 end
 
@@ -117,39 +103,44 @@ events:SetScript("OnEvent", function(_, event, arg1)
         MetalWarsDB = type(MetalWarsDB) == "table" and MetalWarsDB or {}
         MW.db = MetalWarsDB
         if type(MW.db.bestScore) ~= "number" then MW.db.bestScore = 0 end
+        if type(MW.db.ring) ~= "table" then MW.db.ring = {} end
         MW:RefreshContext()
         MW.HUD:Init()
+        MW.SpellRing:RefreshSpells()
+        MW.EscapePrompt:Init()
+        MW:InitSealIndicator()
         SLASH_METALWARS1, SLASH_METALWARS2 = "/mw", "/metalwars"
         SlashCmdList.METALWARS = function(text) MW:Command(text) end
         events:UnregisterEvent("ADDON_LOADED")
         for _, name in ipairs({
             "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "UPDATE_BATTLEFIELD_STATUS",
-            "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES",
+            "PLAYER_LEVEL_UP", "PLAYER_TARGET_CHANGED", "SPELLS_CHANGED", "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES",
             "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_DEAD", "PLAYER_ALIVE",
-            "PLAYER_UNGHOST", "UNIT_AURA", "UNIT_COMBAT", "PLAYER_LOGOUT",
+            "PLAYER_UNGHOST", "UNIT_COMBAT", "PLAYER_LOGOUT",
             "CHAT_MSG_BG_SYSTEM_ALLIANCE", "CHAT_MSG_BG_SYSTEM_HORDE", "CHAT_MSG_BG_SYSTEM_NEUTRAL",
         }) do
             events:RegisterEvent(name)
         end
-        MW:Print("v" .. MW.version .. " alpha loaded. /mw help — WSG tools + Flagstack.")
         return
     end
     if event == "PLAYER_REGEN_DISABLED" then
         MW.combat = true
+        MW.SpellRing:RefreshCooldowns()
         MW:InterruptGame("Combat — back to the battlefield.")
     elseif event == "PLAYER_REGEN_ENABLED" then
         MW.combat = false
+        MW.SpellRing:RefreshCooldowns()
     elseif event == "PLAYER_DEAD" then
         MW.dead = true
-        MW.manualCarrier = false
         MW:InterruptGame("You died — check the battlefield.")
     elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
         MW.dead = false
     elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
-        MW.manualCarrier = false
         MW.combat, MW.dead = false, false
         MW:InterruptGame("World changed — game paused.")
         MW:RefreshContext()
+        MW:InitSealIndicator()
+        MW.SpellRing:RefreshSpells()
     elseif event == "PLAYER_LOGOUT" then
         MW:InterruptGame("Logging out.")
         return
@@ -165,15 +156,19 @@ events:SetScript("OnEvent", function(_, event, arg1)
             MW:InterruptGame("Battleground update — check the flags.")
         end
         return
-    elseif event == "UNIT_AURA" then
-        if not MW:IsPlain(arg1) or arg1 ~= "player" then return end
     elseif event == "SPELL_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_CHARGES" then
         MW.HUD:RefreshCooldowns()
+        MW.SpellRing:RefreshCooldowns()
         return
     elseif event == "SPELLS_CHANGED" then
         MW.HUD:RefreshSpells()
+        MW.SpellRing:RefreshSpells()
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        MW.SpellRing:RefreshTarget()
+        return
     else
         MW:RefreshContext()
     end
     MW.HUD:Refresh()
 end)
+
