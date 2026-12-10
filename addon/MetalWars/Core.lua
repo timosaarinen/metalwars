@@ -6,7 +6,13 @@ MW.interface = 16001
 MW.forceHUD = nil
 
 function MW:IsPlain(value)
-    return not (issecretvalue and issecretvalue(value))
+    if issecretvalue and issecretvalue(value) then return false end
+    -- A secret table can pass issecretvalue and still throw when indexed.
+    if type(value) == "table" and canaccesstable then
+        local ok, allowed = pcall(canaccesstable, value)
+        return ok and allowed == true
+    end
+    return true
 end
 
 -- For public scalar metadata only. Opaque cooldown objects have their own path.
@@ -14,6 +20,40 @@ function MW:Read(fn, ...)
     if type(fn) ~= "function" then return nil end
     local ok, value = pcall(fn, ...)
     if ok and self:IsPlain(value) then return value end
+end
+
+-- Diagnostic ring buffer in SavedVariables: at most LOG_SIZE lines of LOG_LINE bytes (~100 KB).
+local LOG_SIZE, LOG_LINE = 500, 200
+
+function MW:Log(category, message)
+    local log = self.db and self.db.log
+    if type(log) ~= "table" then return end
+    local now = self:Read(GetTime)
+    local line = string.format("%s %s [%s] %s", date and date("%H:%M:%S") or "--:--:--",
+        type(now) == "number" and string.format("%.1f", now) or "?", category, tostring(message))
+    log.next = log.next % LOG_SIZE + 1
+    log.lines[log.next] = line:sub(1, LOG_LINE)
+end
+
+function MW:LogLines()
+    local log, lines = self.db.log, {}
+    local count = #log.lines
+    for i = 1, count do
+        -- Oldest first: once full, the oldest entry follows the most recent write.
+        lines[i] = log.lines[count < LOG_SIZE and i or (log.next + i - 1) % LOG_SIZE + 1]
+    end
+    return lines
+end
+
+local function validLog(log)
+    if type(log) ~= "table" or type(log.lines) ~= "table" or type(log.next) ~= "number" then return false end
+    local count = #log.lines
+    if count > LOG_SIZE or log.next < 0 or log.next > count or log.next % 1 ~= 0 then return false end
+    if count < LOG_SIZE and log.next ~= count then return false end
+    for i = 1, count do
+        if type(log.lines[i]) ~= "string" then return false end
+    end
+    return true
 end
 
 function MW:Print(message)
@@ -79,6 +119,19 @@ function MW:Command(input)
         self.db.position = nil
         self.HUD:ResetPosition()
         self:Print("HUD position reset.")
+    elseif command == "dump" then
+        if args == "clear" then
+            self.db.log = { lines = {}, next = 0 }
+            self:Print("Log cleared.")
+            return
+        end
+        local lines = self:LogLines()
+        local count = args == "all" and #lines or tonumber(args) or 40
+        count = math.max(0, math.min(math.floor(count), #lines))
+        self:Print(string.format("Log: last %d of %d lines (build %s)", count, #lines, self.buildID))
+        for i = #lines - count + 1, #lines do
+            DEFAULT_CHAT_FRAME:AddMessage("|cffb0b0b0" .. lines[i] .. "|r")
+        end
     elseif command == "status" then
         local build = { pcall(GetBuildInfo) }
         local function plain(value)
@@ -90,6 +143,7 @@ function MW:Command(input)
         self:Print("Seal indicator: " .. (self.sealStatus or "not initialized (paladin only)"))
         self:Print("Class " .. plain(self.class) .. "; level " .. plain(self.level) ..
             "; instance " .. plain(self.instanceID))
+        self:Print("Log: " .. #self.db.log.lines .. " lines; /mw dump [count|all|clear]")
         self:Print("Cooldown API: " .. (C_Spell and C_Spell.GetSpellCooldownDuration and "available" or "missing") ..
             ". Source-checked alpha; live Forever validation pending.")
     end
@@ -104,7 +158,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
         MW.db = MetalWarsDB
         if type(MW.db.bestScore) ~= "number" then MW.db.bestScore = 0 end
         if type(MW.db.ring) ~= "table" then MW.db.ring = {} end
+        if not validLog(MW.db.log) then MW.db.log = { lines = {}, next = 0 } end
         MW:RefreshContext()
+        MW:Log("core", "loaded v" .. MW.version .. " build " .. MW.buildID .. "; class " .. tostring(MW.class))
         MW.HUD:Init()
         MW.SpellRing:RefreshSpells()
         MW.EscapePrompt:Init()
@@ -125,13 +181,16 @@ events:SetScript("OnEvent", function(_, event, arg1)
     end
     if event == "PLAYER_REGEN_DISABLED" then
         MW.combat = true
+        MW:Log("core", "combat started")
         MW.SpellRing:RefreshCooldowns()
         MW:InterruptGame("Combat — back to the battlefield.")
     elseif event == "PLAYER_REGEN_ENABLED" then
         MW.combat = false
+        MW:Log("core", "combat ended")
         MW.SpellRing:RefreshCooldowns()
     elseif event == "PLAYER_DEAD" then
         MW.dead = true
+        MW:Log("core", "player died")
         MW:InterruptGame("You died — check the battlefield.")
     elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
         MW.dead = false
@@ -139,6 +198,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
         MW.combat, MW.dead = false, false
         MW:InterruptGame("World changed — game paused.")
         MW:RefreshContext()
+        MW:Log("core", event .. ": class " .. tostring(MW.class) .. ", instance " .. tostring(MW.instanceID) ..
+            ", WSG " .. tostring(MW.inWSG))
         MW:InitSealIndicator()
         MW.SpellRing:RefreshSpells()
     elseif event == "PLAYER_LOGOUT" then

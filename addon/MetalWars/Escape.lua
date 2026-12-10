@@ -355,33 +355,41 @@ local function readSeal(spells)
     if not secrets or not secrets.ShouldSpellAuraBeSecret then return nil, "aura secrecy API unavailable" end
     local now = GetTime()
     local restricted, found, remaining
-    local function inspect(ok, aura)
-        if not ok or not MW:IsPlain(aura) or (aura ~= nil and type(aura) ~= "table") then
-            restricted = true
+    local function inspect(key, ok, aura)
+        if not ok then
+            restricted = restricted or ("lookup failed: " .. key)
+        elseif not MW:IsPlain(aura) or (aura ~= nil and type(aura) ~= "table") then
+            restricted = restricted or ("lookup restricted: " .. key)
         elseif aura then
             found = true
-            local left = sealTimeLeft(aura, now)
+            local timed, left = pcall(sealTimeLeft, aura, now)
             -- Overlapping seals can leave the outgoing aura active beside the fresh one.
-            if left and (not remaining or left > remaining) then remaining = left end
+            if timed and type(left) == "number" and (not remaining or left > remaining) then remaining = left end
         end
     end
     for id in pairs(spells.ids) do
         if MW:Read(secrets.ShouldSpellAuraBeSecret, id) == false then
-            inspect(pcall(auras.GetPlayerAuraBySpellID, id))
+            inspect(id, pcall(auras.GetPlayerAuraBySpellID, id))
         else
-            restricted = true
+            restricted = restricted or ("aura secret: " .. id)
         end
     end
     if auras.GetAuraDataBySpellName then
         for name in pairs(spells.names) do
-            inspect(pcall(auras.GetAuraDataBySpellName, "player", name, "HELPFUL"))
+            inspect(name, pcall(auras.GetAuraDataBySpellName, "player", name, "HELPFUL"))
         end
     end
     if remaining then return remaining end
     if found then return nil, "seal active; expiration unavailable or restricted" end
-    if restricted then return nil, "seal auras restricted by the client" end
+    if restricted then return nil, "seal auras restricted by the client (" .. restricted .. ")" end
     if not spells.complete then return nil, "seal spell names or spellbook unavailable" end
     return false
+end
+
+local function flag(fn, ...)
+    local value = MW:Read(fn, ...)
+    if value == nil then return "?" end
+    return tostring(value)
 end
 
 -- Class can be unreadable at ADDON_LOADED, so Core calls this again on PLAYER_ENTERING_WORLD.
@@ -395,35 +403,65 @@ function MW:InitSealIndicator()
     local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
     frame.label = label
     label:SetPoint("CENTER")
-    label:SetTextColor(1, 0.15, 0.15)
+    -- Render at the real size: SetTextHeight only stretches the base glyphs.
+    local fontFile = label:GetFont()
+    local fontSize
+    local function setSize(size)
+        if size == fontSize then return end
+        fontSize = size
+        if type(fontFile) == "string" and label:SetFont(fontFile, size, "THICKOUTLINE") then return end
+        label:SetTextHeight(size)
+    end
     local function anchor()
         frame:ClearAllPoints()
         frame:SetPoint("CENTER", UIParent, "TOP", 0, -UIParent:GetHeight() * 0.25)
     end
-    local spells = sealSpells()
-    local function indicator()
-        if MW:Read(UnitCanAttack, "player", "target") ~= true then
-            return "no attackable target or target state unavailable"
-        end
-        local left, reason = readSeal(spells)
-        if left == nil then return reason end
-        if left == false then return "no seal; warning shown", "SEAL", 32 end
-        if left <= 0 then return "waiting for expired seal to clear" end
-        if left >= 5 then return "seal active; five seconds or more left" end
-        return "seal countdown shown", string.format("%.1f", left), math.floor(32 + (5 - left) * 6.4)
+    local spells, scanned = sealSpells(), GetTime()
+    local function rescan()
+        local fresh = sealSpells()
+        scanned = GetTime()
+        -- Ranks change only at a trainer; a restricted rescan must not discard a complete list.
+        if fresh.complete or not spells.complete then spells = fresh end
+        local count = 0
+        for _ in pairs(fresh.ids) do count = count + 1 end
+        MW:Log("seal", "spell scan " .. (fresh.complete and "complete" or "incomplete") .. ", " .. count ..
+            " IDs; using " .. (spells == fresh and "new" or "previous") .. " list")
     end
-    local lastText, lastHeight
+    local function indicator()
+        if not spells.complete and GetTime() - scanned >= 1 then rescan() end
+        local left, reason = readSeal(spells)
+        if left == nil then
+            -- An active seal with a restricted expiration still shows that the indicator is alive.
+            if reason:match("^seal active") then return reason, "?", 20, false end
+            return reason
+        end
+        -- The timer always shows; the warning needs an attackable target.
+        if left == false then
+            if MW:Read(UnitCanAttack, "player", "target") ~= true then
+                return "no seal; no attackable target or target state unavailable"
+            end
+            return "no seal; warning shown", "SEAL", 32, true
+        end
+        if left <= 0 then return "waiting for expired seal to clear" end
+        if left >= 5 then return "seal timer shown", string.format("%d", math.ceil(left)), 20, false end
+        return "seal countdown shown", string.format("%.1f", left), math.floor(32 + (5 - left) * 6.4), false
+    end
+    local lastStatus
     local function refresh()
-        local status, display, height = indicator()
+        local ok, status, display, height, warning = pcall(indicator)
+        if not ok then
+            -- Never leave stale text behind after a failed read.
+            status, display = "error: " .. tostring(status), nil
+        end
         MW.sealStatus = status
-        if height and height ~= lastHeight then
-            label:SetTextHeight(height)
-            lastHeight = height
+        if status ~= lastStatus then
+            lastStatus = status
+            MW:Log("seal", status .. " (combat " .. flag(InCombatLockdown) .. ", auras secret " ..
+                flag(C_Secrets and C_Secrets.ShouldAurasBeSecret) .. ")")
         end
-        if display ~= lastText then
-            label:SetText(display or "")
-            lastText = display
-        end
+        if height then setSize(height) end
+        if warning then label:SetTextColor(1, 0.15, 0.15) else label:SetTextColor(1, 1, 1) end
+        label:SetText(display or "")
     end
     for _, event in ipairs({
         "PLAYER_TARGET_CHANGED", "UNIT_AURA", "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED",
@@ -436,16 +474,15 @@ function MW:InitSealIndicator()
         if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
             anchor()
         end
-        if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then spells = sealSpells() end
+        if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then rescan() end
         refresh()
     end)
-    local elapsed = 0
-    frame:SetScript("OnUpdate", function(_, delta)
-        elapsed = elapsed + delta
-        if elapsed < 0.1 then return end
-        elapsed = 0
-        refresh()
-    end)
+    -- A timer keeps state current even when no event arrives (restricted UNIT_AURA payloads are dropped).
+    if C_Timer and C_Timer.NewTicker then
+        self.sealTicker = C_Timer.NewTicker(0.1, refresh)
+    else
+        MW:Log("seal", "C_Timer.NewTicker unavailable; refreshing on events only")
+    end
     anchor()
     refresh()
 end

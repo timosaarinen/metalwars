@@ -32,7 +32,9 @@ function Frame:UnregisterEvent(name) self.events[name] = nil end
 function Frame:SetText(value) self.text = value end
 function Frame:SetTextHeight(height) self.textHeight = height end
 function Frame:GetHeight() return 800 end
-function Frame:SetTextColor() end
+function Frame:SetTextColor(...) self.color = {...} end
+function Frame:GetFont() return "Fonts\\FRIZQT__.TTF", 20, "" end
+function Frame:SetFont(_, size) self.textHeight = size; return true end
 function Frame:SetAlpha(value) self.alpha = value end
 function Frame:SetAlphaFromBoolean(value, on, off)
     self.alphaInput = value
@@ -82,6 +84,12 @@ function CreateFrame(_, _, parent)
     return value
 end
 UIParent, GameTooltip = frame(), frame()
+local tickers = {}
+function GetTime() return 0 end
+C_Timer = {NewTicker = function(interval, callback)
+    tickers[#tickers + 1] = {interval = interval, callback = callback}
+    return {}
+end}
 local messages = {}
 SlashCmdList, DEFAULT_CHAT_FRAME = {}, {AddMessage = function(_, message)
     assert(type(message) == "string")
@@ -510,22 +518,30 @@ state.attackable = true
 -- The class changed to paladin after ADDON_LOADED; the indicator must have started then.
 local sealFrame = MW.sealFrame
 check(sealFrame, "seal indicator did not start when the class became readable")
+local sealTicker = tickers[#tickers]
+check(sealTicker and sealTicker.interval <= 1, "seal state is not refreshed at least every second")
+local function tick() sealTicker.callback() end
 fire("SPELLS_CHANGED")
 local sealLabel = sealFrame and sealFrame.label
-check(sealLabel and sealLabel.text == "SEAL", "restricted unrelated buffs or late class hid the seal warning")
+local function red() return sealLabel.color[1] == 1 and sealLabel.color[2] < 0.5 end
+check(sealLabel and sealLabel.text == "SEAL" and red(), "restricted unrelated buffs or late class hid the seal warning")
 auras[20288] = {spellId = 20288, name = secret, expirationTime = 108}
 fire("UNIT_AURA", "player")
-check(sealLabel.text == "", "learned seal rank was misclassified as missing")
+check(sealLabel.text == "8" and sealLabel.textHeight == 20 and not red(), "small white seal timer was not shown")
 now = 104
-sealFrame.scripts.OnUpdate(sealFrame, 0.1)
+tick()
 check(sealLabel.text == "4.0", "readable seal countdown was not shown")
 local height = sealLabel.textHeight
 now = 107
-sealFrame.scripts.OnUpdate(sealFrame, 0.1)
+tick()
 check(sealLabel.text == "1.0" and sealLabel.textHeight > height, "countdown did not grow")
-auras[20288].expirationTime = secret
+-- Clicking the seal off may produce no usable event; the timer must catch it.
+auras[20288] = nil
+tick()
+check(sealLabel.text == "SEAL" and sealLabel.textHeight == 32 and red(), "timer missed a removed seal")
+auras[20288] = {spellId = 20288, expirationTime = secret}
 fire("UNIT_AURA", "player")
-check(sealLabel.text == "", "restricted expiration produced a countdown")
+check(sealLabel.text == "?", "active seal with restricted expiration was not shown as unknown")
 auras[20288] = nil
 auras[names[1311649]] = {expirationTime = 109}
 fire("UNIT_AURA", "player")
@@ -538,6 +554,13 @@ secretAuras[20288] = nil
 auras[21082] = secret
 fire("UNIT_AURA", "player")
 check(sealLabel.text == "", "restricted seal lookup was treated as proof of absence")
+-- A secret table passes issecretvalue but throws when indexed.
+local locked = setmetatable({}, {__index = function() error("secret table indexed") end})
+function canaccesstable(value) return value ~= locked end
+auras[21082] = locked
+tick()
+check(sealLabel.text == "" and MW.sealStatus:match("restricted"), "secret aura table was indexed")
+canaccesstable = nil
 now = 100
 auras = {
     [1311649] = {spellId = 1311649, expirationTime = 108},
@@ -549,29 +572,53 @@ C_UnitAuras.GetAuraDuration = function(unit, id)
     return {GetRemainingDuration = function() return objectRemaining end}
 end
 fire("UNIT_AURA", "player")
-check(sealLabel.text == "", "outgoing seal masked a fresh seal during overlap")
+check(sealLabel.text == "20", "outgoing seal masked a fresh seal during overlap")
 auras[1311649] = nil
 objectRemaining = 2.5
 fire("UNIT_AURA", "player")
 check(sealLabel.text == "2.5", "public duration object did not recover the countdown")
 objectRemaining = secret
 fire("UNIT_AURA", "player")
-check(sealLabel.text == "", "restricted duration object produced a countdown")
+check(sealLabel.text == "?", "restricted duration object produced a countdown")
 auras = {}
 fire("UNIT_AURA", "player")
 check(sealLabel.text == "SEAL" and sealLabel.textHeight == 32, "warning did not reset after seal removal")
+-- An unexpected failure must clear the display instead of freezing the last text.
+local clock = GetTime
+GetTime = function() error("clock failed") end
+tick()
+check(sealLabel.text == "" and MW.sealStatus:match("^error"), "failed refresh left stale seal text")
+GetTime = clock
+tick()
+check(sealLabel.text == "SEAL", "seal warning did not recover after an error")
 local lineInfo = C_SpellBook.GetSpellBookSkillLineInfo
 C_SpellBook.GetSpellBookSkillLineInfo = function() return secret end
 fire("SPELLS_CHANGED")
-check(sealLabel.text == "", "unreadable spellbook was treated as proof of absence")
+check(sealLabel.text == "SEAL", "restricted rescan discarded the complete seal rank list")
 C_SpellBook.GetSpellBookSkillLineInfo = lineInfo
-fire("SPELLS_CHANGED")
-check(sealLabel.text == "SEAL", "seal warning did not recover with the spellbook")
 fire("PLAYER_ENTERING_WORLD")
-check(MW.sealFrame == sealFrame, "seal indicator was created twice")
+check(MW.sealFrame == sealFrame and #tickers == 1, "seal indicator was created twice")
 state.attackable = false
 fire("PLAYER_TARGET_CHANGED")
 check(sealLabel.text == "", "seal warning remained on a nonattackable target")
+auras[20288] = {spellId = 20288, expirationTime = 120}
+tick()
+check(sealLabel.text == "20", "seal timer was hidden without an attackable target")
+auras = {}
+tick()
+
+-- The diagnostic log is bounded, ordered oldest first and printable.
+local logged = MW:LogLines()
+check(#logged > 0 and logged[#logged]:match("%[seal%] no seal; no attackable target"), "seal transitions were not logged")
+for i = 1, 620 do MW:Log("test", i .. string.rep("x", 300)) end
+logged = MW:LogLines()
+check(#logged == 500 and #logged[1] == 200 and logged[1]:match("%[test%] 121x")
+    and logged[500]:match("%[test%] 620x"), "log ring buffer lost order or bounds")
+local printed = #messages
+MW:Command("dump 5")
+check(#messages == printed + 6 and messages[#messages]:match("620x"), "/mw dump did not print the latest lines")
+MW:Command("dump clear")
+check(#MW:LogLines() == 0, "/mw dump clear kept log lines")
 
 C_Spell.GetSpellName = function(id) return names[id] end
 names[679], names[879], names[20271] = "Holy Strike", "Exorcism", "Judgement"

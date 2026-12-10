@@ -95,7 +95,10 @@ from the client. The addon leaves restricted cooldowns unknown.
 ## Seal indicator
 
 Paladins see a red **SEAL** warning on an attackable target when no seal is
-active, and a growing countdown during a seal's last five seconds. The client
+active. While a seal is active, a small white timer shows its remaining seconds and
+grows during the last five. It shows `?` when the expiration is restricted.
+A timer refreshes the indicator ten times a second, because `UNIT_AURA` payloads
+can be secret and are then ignored. The client
 marks `C_UnitAuras.GetAuraDataByIndex` as `SecretWhenUnitAuraRestricted` [5],
 so a scan of every buff loses a verdict as soon as one unrelated buff is
 restricted. The indicator therefore queries each seal directly with
@@ -110,7 +113,10 @@ Absence of a seal is shown only if all of these conditions hold:
 - Every lookup returns a public `nil`.
 
 A secret seal, a failed lookup or an unreadable spellbook leaves the state
-unknown, and `/mw status` reports the reason.
+unknown, and `/mw status` reports the reason. Every status change is written to
+a bounded diagnostic log of 500 lines with at most 200 bytes each. The log is saved
+in `MetalWarsDB` and printed with `/mw dump`. A failed refresh clears the text
+instead of leaving a stale warning or timer on screen.
 
 ## WSG and flag information
 

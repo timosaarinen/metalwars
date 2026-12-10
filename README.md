@@ -55,6 +55,7 @@ For updates, replace the old addon folder while WoW is closed. Keep your `WTF` f
 | `/mw blocks` or `/mw game` | Open / close Flagstack |
 | `/mw reset` | Reset the HUD position |
 | `/mw status` | Print client version, interface, class and map diagnostics |
+| `/mw dump [count\|all\|clear]` | Print the last diagnostic log lines (default 40), or clear the log |
 
 Drag the WSG HUD by its title to move it. In Flagstack, click **Resume**, then use **← / →** to move, **↑** to rotate, **↓** to soft-drop and **Space** to hard-drop. **P** pauses and releases keyboard capture. Click **Resume** to continue. **Escape** closes the game.
 
