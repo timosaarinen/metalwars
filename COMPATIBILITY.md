@@ -100,8 +100,9 @@ seconds and grows during the last five. A grey `?` means the seal state is
 unknown.
 
 A blinking red **AURA** warning appears when the character knows an aura but none
-is active. The active aura appears as a faint icon inside the spell ring, at its
-own clock position. Neither warning shows while the player is dead. Aura ranks
+is active. The active aura appears as a big translucent letter inside the spell
+ring, at its own clock position: D for Devotion, R for Retribution, C for
+Concentration, Sh, Fr and Fi for the resistance auras, and Sa for Sanctity. Neither warning shows while the player is dead. Aura ranks
 are found by name, in the same way as seal ranks.
 
 A ticker refreshes both indicators ten times a second, because `UNIT_AURA`

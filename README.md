@@ -17,7 +17,17 @@ A small **WoW Forever** addon with a combat spell ring, a **level-19 Warsong Gul
   - A blinking red **SEAL** warning appears on an attackable target when no seal is active.
   - A small white seal timer grows during the seal's last five seconds.
   - A blinking red **AURA** warning appears when no aura is active.
-  - The current aura shows as a faint icon inside the spell ring. Each aura has its own clock position: Devotion at twelve o'clock, then Retribution, Concentration, Shadow, Frost and Fire Resistance, and Sanctity clockwise.
+  - The current aura shows as a big translucent letter inside the spell ring, at its own clock position:
+
+    | Aura | Letter | Position |
+    | --- | --- | --- |
+    | Devotion | D | 12 o'clock |
+    | Retribution | R | about 2 o'clock |
+    | Concentration | C | about 3:30 |
+    | Shadow Resistance | Sh | about 5 o'clock |
+    | Frost Resistance | Fr | about 7 o'clock |
+    | Fire Resistance | Fi | about 8:30 |
+    | Sanctity | Sa | about 10 o'clock |
   - In combat, both indicators estimate from your own casts instead of reading restricted aura data.
 - Known-spell checks and the client's own cooldown widgets. Unlearned spells are dimmed. A `?` means the client could not expose a cooldown. Icons do not judge range, resources, stance or whether casting is currently possible.
 - A WSG minimap for your position and your team's flag when the client provides coordinates, with a sample preview outside matches.

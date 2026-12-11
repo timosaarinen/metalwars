@@ -288,7 +288,7 @@ function Prompt:Init()
     self:Refresh()
 end
 
--- Paladin indicators: blinking SEAL and AURA warnings, the seal timer and the current aura icon.
+-- Paladin indicators: blinking SEAL and AURA warnings, the seal timer and the current aura letter.
 -- Include the cast and buff variants of Forever's low-level Seal of Fury.
 local sealIDs = {
     [20154] = true, [21084] = true, [21082] = true,
@@ -298,6 +298,7 @@ local sealIDs = {
 -- First ranks of Devotion, Retribution, Concentration, Shadow, Frost and Fire Resistance, and Sanctity Aura.
 -- The order is each aura's clock position on the inner circle, clockwise from twelve o'clock.
 local auraOrder = { 465, 7294, 19746, 19876, 19888, 19891, 20218 }
+local auraLetters = { "D", "R", "C", "Sh", "Fr", "Fi", "Sa" }
 local auraIDs = {}
 for _, id in ipairs(auraOrder) do auraIDs[id] = true end
 local AURA_CIRCLE_RADIUS = 52
@@ -468,17 +469,19 @@ function MW:InitPaladinIndicators()
     frame:EnableMouse(false)
     local sealLabel = blinkingLabel(frame, 0, 0)
     local auraLabel = blinkingLabel(frame, 0, 48)
-    -- The current aura shows faintly inside the spell ring; each aura has its own clock position.
+    -- The current aura shows as a big translucent letter inside the spell ring, at its own clock position.
     local iconFrame = CreateFrame("Frame", nil, UIParent)
-    iconFrame:SetSize(24, 24)
+    iconFrame:SetSize(60, 48)
     iconFrame:SetFrameStrata("MEDIUM")
     iconFrame:EnableMouse(false)
-    iconFrame:SetAlpha(0.35)
-    local auraIcon = iconFrame:CreateTexture(nil, "ARTWORK")
-    auraIcon:SetAllPoints()
-    auraIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    iconFrame:SetAlpha(0.55)
+    local auraLetter = iconFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    auraLetter:SetPoint("CENTER")
+    auraLetter:SetTextColor(1, 0.85, 0.3)
+    auraLetter.fontFile = auraLetter:GetFont()
+    setLabelSize(auraLetter, 40)
     iconFrame:Hide()
-    frame.sealLabel, frame.auraLabel, frame.auraIcon, frame.iconFrame = sealLabel, auraLabel, auraIcon, iconFrame
+    frame.sealLabel, frame.auraLabel, frame.auraLetter, frame.iconFrame = sealLabel, auraLabel, auraLetter, iconFrame
     local function anchor()
         frame:ClearAllPoints()
         frame:SetPoint("CENTER", UIParent, "TOP", 0, -UIParent:GetHeight() * 0.25)
@@ -489,6 +492,7 @@ function MW:InitPaladinIndicators()
         for i, id in ipairs(auraOrder) do
             if name and families.aura.spells.nameOf[id] == name then slot = i end
         end
+        auraLetter:SetText(auraLetters[slot] or "A")
         if slot == iconSlot then return end
         iconSlot = slot
         local x, y = 0, 0
@@ -533,7 +537,7 @@ function MW:InitPaladinIndicators()
     local seal, aura = { known = false }, { known = false }
     local function forget(model, key, reason)
         if model.known then MW:Log(key, "state unknown: " .. reason) end
-        model.known, model.expires, model.id, model.name, model.icon = false, nil, nil, nil, nil
+        model.known, model.expires, model.id, model.name = false, nil, nil, nil
     end
     local function learn(name, duration)
         if name and duration and durations[name] ~= duration then
@@ -550,16 +554,14 @@ function MW:InitPaladinIndicators()
             (valid and learned .. "s learned" or DEFAULT_SEAL_DURATION .. "s default"))
     end
     local function setAura(id, name)
-        aura.known, aura.id = true, id
-        aura.name = name
-        aura.icon = C_Spell and MW:Read(C_Spell.GetSpellTexture, id or name) or nil
+        aura.known, aura.id, aura.name = true, id, name
     end
 
     local function read(family, model, key, now)
         if MW:IsInCombat() then return "combat estimate" end
         local found, reason = readFamily(family.spells)
         if found == false then
-            model.known, model.expires, model.id, model.name, model.icon = true, nil, nil, nil, nil
+            model.known, model.expires, model.id, model.name = true, nil, nil, nil
             return "aura read"
         elseif found then
             if key == "seal" then
@@ -636,9 +638,8 @@ function MW:InitPaladinIndicators()
         end
         show("seal", sealLabel, pcall(sealState, now))
         show("aura", auraLabel, pcall(auraState, now))
-        if aura.known and aura.icon then
+        if aura.known and (aura.name or aura.id) then
             placeIcon(aura.name)
-            auraIcon:SetTexture(aura.icon)
             iconFrame:Show()
         else
             iconFrame:Hide()

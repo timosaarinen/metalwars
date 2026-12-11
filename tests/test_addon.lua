@@ -658,27 +658,27 @@ check(sealLabel.text == "20", "seal timer was hidden without an attackable targe
 auras = {}
 tick()
 
--- Paladin aura: blinking AURA warning when none is active, faint icon of the current aura.
+-- Paladin aura: blinking AURA warning when none is active, big letter for the current aura.
 names[465], names[7294] = "Devotion Aura", "Retribution Aura"
 book[#book + 1] = entry(10290, names[465], 10)
 book[#book + 1] = entry(7294, names[7294], 16)
-C_Spell.GetSpellTexture = function(id) return id == 7294 and 135873 or 135893 end
-local auraLabel, iconFrame, auraIcon = paladin.auraLabel, paladin.iconFrame, paladin.auraIcon
+local auraLabel, iconFrame, auraLetter = paladin.auraLabel, paladin.iconFrame, paladin.auraLetter
 fire("SPELLS_CHANGED")
 check(auraLabel.text == "AURA" and auraLabel.blink.playing and not iconFrame.shown, "missing aura warning did not blink")
 check(sealLabel.blink.playing == false or sealLabel.text == "SEAL", "seal blink state is inconsistent")
 auras[10290] = {spellId = 10290, expirationTime = 0}
 tick()
-check(auraLabel.text == "" and not auraLabel.blink.playing and iconFrame.shown and auraIcon.textureValue == 135893
+check(auraLabel.text == "" and not auraLabel.blink.playing and iconFrame.shown and auraLetter.text == "D"
+    and auraLetter.textHeight == 40
     and MW.auraStatus:match("Devotion Aura active"), "learned aura rank was not shown as the current aura")
-check(iconFrame.alpha < 1, "current aura icon is not transparent")
+check(iconFrame.alpha < 1, "current aura letter is not transparent")
 check(iconFrame.point[2] == MW.SpellRing.frame and iconFrame.point[4] == 0 and iconFrame.point[5] > 0,
     "Devotion Aura was not placed at twelve o'clock inside the spell ring")
 state.combat = true
 fire("PLAYER_REGEN_DISABLED")
 C_UnitAuras.GetPlayerAuraBySpellID, C_UnitAuras.GetAuraDataBySpellName = noAuraRead, noAuraRead
 cast(7294)
-check(auraIcon.textureValue == 135873 and MW.auraStatus:match("Retribution Aura active %[combat estimate%]"),
+check(auraLetter.text == "R" and MW.auraStatus:match("Retribution Aura active %[combat estimate%]"),
     "aura cast in combat did not switch the current aura")
 check(iconFrame.point[2] == MW.SpellRing.frame and iconFrame.point[4] > 30 and iconFrame.point[5] > 0,
     "Retribution Aura was not placed at its own position inside the spell ring")
@@ -704,7 +704,7 @@ check(iconFrame.shown and MW.auraStatus:match("Devotion Aura active %[aura read%
 auras[names[465]] = nil
 auras[7294] = {spellId = 7294, expirationTime = 0}
 tick()
-check(auraIcon.textureValue == 135873, "aura change out of combat was not read")
+check(auraLetter.text == "R", "aura change out of combat was not read")
 auras = {}
 local learnedBook = book
 book = {}
