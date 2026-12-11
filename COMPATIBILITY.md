@@ -92,13 +92,21 @@ from the client. The addon leaves restricted cooldowns unknown.
 [loc-api]: https://github.com/reckhou/WoWBlzCode/blob/0723e3af9e304e1fee7e34c45f97d666d14dfc6d/Forever/BlizzardInterfaceCode/Interface/AddOns/Blizzard_APIDocumentationGenerated/LossOfControlDocumentation.lua
 [breakfree-data]: https://www.curseforge.com/wow/addons/breakfree/files/9365914
 
-## Seal indicator
+## Paladin seal and aura indicators
 
-Paladins see a red **SEAL** warning on an attackable target when no seal is
-active. While a seal is active, a small white timer shows its remaining seconds and
-grows during the last five. A grey `?` means the seal state is unknown. A
-ticker refreshes the indicator ten times a second, because `UNIT_AURA` payloads
-can be secret and are then ignored.
+Paladins see a blinking red **SEAL** warning on an attackable target when no
+seal is active. While a seal is active, a small white timer shows its remaining
+seconds and grows during the last five. A grey `?` means the seal state is
+unknown.
+
+A blinking red **AURA** warning appears when the character knows an aura but none
+is active. The active aura appears as a faint icon inside the spell ring, at its
+own clock position. Neither warning shows while the player is dead. Aura ranks
+are found by name, in the same way as seal ranks.
+
+A ticker refreshes both indicators ten times a second, because `UNIT_AURA`
+payloads can be secret and are then ignored. The rules below apply to auras as
+well as seals.
 
 **Out of combat the indicator reads auras.** The client marks
 `C_UnitAuras.GetAuraDataByIndex` as `SecretWhenUnitAuraRestricted` [5], so a
@@ -126,10 +134,12 @@ out of combat, it keeps that estimate in the same way. The player's own
   duration has not been learned yet, 30 seconds is used.
 - A restricted spell ID is ignored if `C_Secrets.ShouldUnitSpellCastBeSecret`
   shows that seal casts stay public. Otherwise it makes the state unknown.
-- Death clears the seal.
+- An aura cast sets the current aura.
+- Death clears the seal. The aura state becomes unknown until the next read.
 
 Judgement does not consume a seal in Forever [7], so it does not affect the
-estimate. A seal dispelled in combat goes unnoticed until combat ends.
+estimate. A seal dispelled or an aura cancelled in combat goes unnoticed until
+combat ends.
 
 `/mw status` reports the current state and its source. Every status change and
 every player cast is written to a bounded diagnostic log of 500 lines with at

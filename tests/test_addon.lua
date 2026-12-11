@@ -23,7 +23,7 @@ for name in ("SetSize ClearAllPoints SetFrameStrata SetClampedToScreen SetMovabl
     "RegisterForDrag SetBackdrop SetBackdropColor SetBackdropBorderColor StopMovingOrSizing " ..
     "SetHeight SetWidth SetJustifyH SetJustifyV SetAllPoints SetDrawEdge SetHideCountdownNumbers " ..
     "SetDesaturated SetDrawSwipe SetDrawBling SetColorTexture SetTexCoord SetSpacing SetOwner SetSpellByID AddLine " ..
-    "SetMinimumCountdownDuration SetDuration SetFromAlpha SetToAlpha"):gmatch("%S+") do
+    "SetMinimumCountdownDuration SetDuration SetFromAlpha SetToAlpha SetLooping"):gmatch("%S+") do
     Frame[name] = function() end
 end
 function Frame:SetScript(name, callback) self.scripts[name] = callback end
@@ -49,6 +49,7 @@ function Frame:CreateAnimation(kind)
 end
 function Frame:Play() self.plays = self.plays + 1; self.playing = true end
 function Frame:Stop() self.playing = false end
+function Frame:IsPlaying() return self.playing == true end
 function Frame:SetTexture(value) self.textureValue = value end
 function Frame:GetCenter() return 0, 0 end
 function Frame:StartMoving() self.moving = true end
@@ -520,20 +521,22 @@ C_UnitAuras = {GetAuraDataByIndex = function() return secret end,
 state.attackable, state.combat = true, false
 fire("PLAYER_REGEN_ENABLED")
 -- The class changed to paladin after ADDON_LOADED; the indicator must have started then.
-local sealFrame = MW.sealFrame
-check(sealFrame, "seal indicator did not start when the class became readable")
+local paladin = MW.paladinFrame
+check(paladin, "paladin indicators did not start when the class became readable")
 local sealTicker = tickers[#tickers]
 check(sealTicker and sealTicker.interval <= 1, "seal state is not refreshed at least every second")
 local function tick() sealTicker.callback() end
 local function cast(id) fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-guid", id) end
 fire("SPELLS_CHANGED")
-local sealLabel = sealFrame and sealFrame.label
+local sealLabel = paladin and paladin.sealLabel
 local function red() return sealLabel.color[1] == 1 and sealLabel.color[2] < 0.5 end
 local function gray() return sealLabel.color[1] < 1 and sealLabel.color[1] == sealLabel.color[3] end
-check(sealLabel and sealLabel.text == "SEAL" and red(), "restricted unrelated buffs or late class hid the seal warning")
+check(sealLabel and sealLabel.text == "SEAL" and red() and sealLabel.blink.playing,
+    "restricted unrelated buffs or late class hid the blinking seal warning")
 auras[20288] = {spellId = 20288, name = secret, expirationTime = 108, duration = 20}
 fire("UNIT_AURA", "player")
-check(sealLabel.text == "8" and sealLabel.textHeight == 20 and not red() and not gray(), "small white seal timer was not shown")
+check(sealLabel.text == "8" and sealLabel.textHeight == 20 and not red() and not gray() and not sealLabel.blink.playing,
+    "small white seal timer was not shown")
 check(MW.db.sealDurations[names[20154]] == 20, "seal duration was not learned from the aura")
 now = 104
 tick()
@@ -578,6 +581,9 @@ cast(secret)
 check(sealLabel.text == "?" and gray(), "a possibly hidden seal cast kept a stale estimate")
 cast(20288)
 fire("PLAYER_DEAD")
+check(sealLabel.text == "" and MW.sealStatus:match("no seal; dead"), "seal warning shown while dead")
+fire("PLAYER_ALIVE")
+tick()
 check(sealLabel.text == "SEAL", "death did not clear the seal")
 state.combat = false
 fire("PLAYER_REGEN_ENABLED")
@@ -591,7 +597,7 @@ auras[20288] = {spellId = 20288, expirationTime = now + 12, duration = 20}
 tick()
 secretAuras[20288] = true
 tick()
-check(sealLabel.text == "12" and MW.sealStatus:match("estimate; seal auras restricted"), "restricted read dropped the estimate")
+check(sealLabel.text == "12" and MW.sealStatus:match("estimate; auras restricted"), "restricted read dropped the estimate")
 now = now + 13
 tick()
 check(sealLabel.text == "SEAL", "restricted estimate did not expire")
@@ -642,7 +648,7 @@ fire("SPELLS_CHANGED")
 check(sealLabel.text == "SEAL", "restricted rescan discarded the complete seal rank list")
 C_SpellBook.GetSpellBookSkillLineInfo = lineInfo
 fire("PLAYER_ENTERING_WORLD")
-check(MW.sealFrame == sealFrame and #tickers == 1, "seal indicator was created twice")
+check(MW.paladinFrame == paladin and #tickers == 1, "paladin indicators were created twice")
 state.attackable = false
 fire("PLAYER_TARGET_CHANGED")
 check(sealLabel.text == "", "seal warning remained on a nonattackable target")
@@ -652,9 +658,67 @@ check(sealLabel.text == "20", "seal timer was hidden without an attackable targe
 auras = {}
 tick()
 
+-- Paladin aura: blinking AURA warning when none is active, faint icon of the current aura.
+names[465], names[7294] = "Devotion Aura", "Retribution Aura"
+book[#book + 1] = entry(10290, names[465], 10)
+book[#book + 1] = entry(7294, names[7294], 16)
+C_Spell.GetSpellTexture = function(id) return id == 7294 and 135873 or 135893 end
+local auraLabel, iconFrame, auraIcon = paladin.auraLabel, paladin.iconFrame, paladin.auraIcon
+fire("SPELLS_CHANGED")
+check(auraLabel.text == "AURA" and auraLabel.blink.playing and not iconFrame.shown, "missing aura warning did not blink")
+check(sealLabel.blink.playing == false or sealLabel.text == "SEAL", "seal blink state is inconsistent")
+auras[10290] = {spellId = 10290, expirationTime = 0}
+tick()
+check(auraLabel.text == "" and not auraLabel.blink.playing and iconFrame.shown and auraIcon.textureValue == 135893
+    and MW.auraStatus:match("Devotion Aura active"), "learned aura rank was not shown as the current aura")
+check(iconFrame.alpha < 1, "current aura icon is not transparent")
+check(iconFrame.point[2] == MW.SpellRing.frame and iconFrame.point[4] == 0 and iconFrame.point[5] > 0,
+    "Devotion Aura was not placed at twelve o'clock inside the spell ring")
+state.combat = true
+fire("PLAYER_REGEN_DISABLED")
+C_UnitAuras.GetPlayerAuraBySpellID, C_UnitAuras.GetAuraDataBySpellName = noAuraRead, noAuraRead
+cast(7294)
+check(auraIcon.textureValue == 135873 and MW.auraStatus:match("Retribution Aura active %[combat estimate%]"),
+    "aura cast in combat did not switch the current aura")
+check(iconFrame.point[2] == MW.SpellRing.frame and iconFrame.point[4] > 30 and iconFrame.point[5] > 0,
+    "Retribution Aura was not placed at its own position inside the spell ring")
+check(table.concat(MW:LogLines(), "\n"):match("%[cast%] 7294 Retribution Aura"), "aura cast was not logged")
+C_Secrets.ShouldUnitSpellCastBeSecret = function() return true end
+cast(secret)
+check(not iconFrame.shown and auraLabel.text == "" and MW.auraStatus:match("unknown"),
+    "a possibly hidden aura cast kept a stale aura")
+C_Secrets.ShouldUnitSpellCastBeSecret = function() return false end
+state.combat = false
+fire("PLAYER_REGEN_ENABLED")
+C_UnitAuras.GetPlayerAuraBySpellID, C_UnitAuras.GetAuraDataBySpellName = playerAura, auraByName
+auras = {}
+state.dead = true
+tick()
+check(auraLabel.text == "" and MW.auraStatus:match("dead"), "aura warning shown while dead")
+state.dead = false
+tick()
+check(auraLabel.text == "AURA" and auraLabel.blink.playing, "aura warning did not return after resurrection")
+auras[names[465]] = {expirationTime = 0}
+tick()
+check(iconFrame.shown and MW.auraStatus:match("Devotion Aura active %[aura read%]"), "aura found by name was missed")
+auras[names[465]] = nil
+auras[7294] = {spellId = 7294, expirationTime = 0}
+tick()
+check(auraIcon.textureValue == 135873, "aura change out of combat was not read")
+auras = {}
+local learnedBook = book
+book = {}
+fire("SPELLS_CHANGED")
+check(auraLabel.text == "" and MW.auraStatus:match("no aura learned"), "aura warning shown without a learned aura")
+book = learnedBook
+fire("SPELLS_CHANGED")
+check(auraLabel.text == "AURA", "aura warning did not return with learned auras")
+
 -- The diagnostic log is bounded, ordered oldest first and printable.
 local logged = MW:LogLines()
-check(#logged > 0 and logged[#logged]:match("%[seal%] no seal; no attackable target"), "seal transitions were not logged")
+local loggedText = table.concat(logged, "\n")
+check(loggedText:match("%[seal%] no seal; no attackable target") and loggedText:match("%[aura%] no aura; warning shown"),
+    "seal and aura transitions were not logged")
 for i = 1, 620 do MW:Log("test", i .. string.rep("x", 300)) end
 logged = MW:LogLines()
 check(#logged == 500 and #logged[1] == 200 and logged[1]:match("%[test%] 121x")

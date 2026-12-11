@@ -141,6 +141,7 @@ function MW:Command(input)
             "; build " .. plain(build[3]) .. "; interface " .. plain(build[5]))
         self:Print("Addon build ID " .. self.buildID)
         self:Print("Seal indicator: " .. (self.sealStatus or "not initialized (paladin only)"))
+        self:Print("Aura indicator: " .. (self.auraStatus or "not initialized (paladin only)"))
         self:Print("Class " .. plain(self.class) .. "; level " .. plain(self.level) ..
             "; instance " .. plain(self.instanceID))
         self:Print("Log: " .. #self.db.log.lines .. " lines; /mw dump [count|all|clear]")
@@ -164,7 +165,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         MW.HUD:Init()
         MW.SpellRing:RefreshSpells()
         MW.EscapePrompt:Init()
-        MW:InitSealIndicator()
+        MW:InitPaladinIndicators()
         SLASH_METALWARS1, SLASH_METALWARS2 = "/mw", "/metalwars"
         SlashCmdList.METALWARS = function(text) MW:Command(text) end
         events:UnregisterEvent("ADDON_LOADED")
@@ -200,7 +201,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         MW:RefreshContext()
         MW:Log("core", event .. ": class " .. tostring(MW.class) .. ", instance " .. tostring(MW.instanceID) ..
             ", WSG " .. tostring(MW.inWSG))
-        MW:InitSealIndicator()
+        MW:InitPaladinIndicators()
         MW.SpellRing:RefreshSpells()
     elseif event == "PLAYER_LOGOUT" then
         MW:InterruptGame("Logging out.")

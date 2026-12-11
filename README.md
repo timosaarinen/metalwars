@@ -13,6 +13,12 @@ A small **WoW Forever** addon with a combat spell ring, a **level-19 Warsong Gul
 - A movable helper panel that appears automatically in WSG. `/mw` opens it elsewhere; `/mw auto` returns to automatic visibility.
 - Warrior reminders for **Charge, Hamstring, Shield Bash, Disarm, Bloodrage and Shield Block**.
 - Paladin reminders for **Blessing of Freedom, Hammer of Justice, Purify, Lay on Hands, Blessing of Protection and Divine Protection**.
+- Paladin seal and aura indicators:
+  - A blinking red **SEAL** warning appears on an attackable target when no seal is active.
+  - A small white seal timer grows during the seal's last five seconds.
+  - A blinking red **AURA** warning appears when no aura is active.
+  - The current aura shows as a faint icon inside the spell ring. Each aura has its own clock position: Devotion at twelve o'clock, then Retribution, Concentration, Shadow, Frost and Fire Resistance, and Sanctity clockwise.
+  - In combat, both indicators estimate from your own casts instead of reading restricted aura data.
 - Known-spell checks and the client's own cooldown widgets. Unlearned spells are dimmed. A `?` means the client could not expose a cooldown. Icons do not judge range, resources, stance or whether casting is currently possible.
 - A WSG minimap for your position and your team's flag when the client provides coordinates, with a sample preview outside matches.
 - **Flagstack:** 10×20 board, seven-bag pieces, next/ghost piece, wall kicks, soft/hard drop, score, levels and a saved personal best.
