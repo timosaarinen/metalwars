@@ -1,6 +1,8 @@
 param(
     [string]$ForeverPath,
-    [switch]$Lupa
+    [switch]$Lupa,
+    # Install a changed TOC and new files; only allowed while this client's WoW is closed.
+    [switch]$Full
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,15 +23,19 @@ $destination = Join-Path $interface 'AddOns\MetalWars'
 $sourceToc = Join-Path $source 'MetalWars.toc'
 $installedToc = Join-Path $destination 'MetalWars.toc'
 $toc = @(Get-Content -LiteralPath $sourceToc)
-if (!(Test-Path -LiteralPath $installedToc -PathType Leaf) -or
-    (Compare-Object $toc @(Get-Content -LiteralPath $installedToc) -SyncWindow 0)) {
-    throw 'The installed TOC differs or is missing. Close WoW and perform a full install.'
-}
 $luaFiles = @($toc | Where-Object { $_ -match '^\w+\.lua$' })
-foreach ($name in $luaFiles) {
-    if (!(Test-Path -LiteralPath (Join-Path $destination $name) -PathType Leaf)) {
-        throw "The install is missing $name. Close WoW and perform a full install."
+$tocChanged = !(Test-Path -LiteralPath $installedToc -PathType Leaf) -or
+    [bool](Compare-Object $toc @(Get-Content -LiteralPath $installedToc) -SyncWindow 0)
+$missing = @($luaFiles | Where-Object { !(Test-Path -LiteralPath (Join-Path $destination $_) -PathType Leaf) })
+if ($tocChanged -or $missing.Count) {
+    if (!$Full) {
+        throw 'The installed TOC or file list differs. Close WoW and run again with -Full.'
     }
+    $running = @(Get-Process -Name Wow -ErrorAction SilentlyContinue | Where-Object {
+        !$_.Path -or $_.Path.StartsWith($client, [StringComparison]::OrdinalIgnoreCase)
+    })
+    if ($running.Count) { throw 'WoW is running from this client. Close it before a full install.' }
+    New-Item -ItemType Directory -Force -Path $destination | Out-Null
 }
 
 $utf8 = [Text.UTF8Encoding]::new($false)
@@ -74,11 +80,13 @@ try {
     if (!$core.Contains($coreStamp)) { throw 'Missing build ID placeholder in Core.lua.' }
     $sources['Core.lua'] = $utf8.GetBytes($core.Replace($coreStamp, ('MW.buildID = "' + $buildID + '"')))
     $orderedFiles = @($luaFiles | Where-Object { $_ -ne 'Core.lua' }) + 'Core.lua'
+    # New files start empty so they are staged, replaced and verified like the others.
+    foreach ($name in $missing) { [IO.File]::WriteAllBytes((Join-Path $destination $name), [byte[]]@()) }
     $changed = @($orderedFiles | Where-Object {
         $disk = [IO.File]::ReadAllBytes((Join-Path $destination $_))
         [Convert]::ToBase64String($disk) -cne [Convert]::ToBase64String($sources[$_])
     })
-    if (!$changed.Count) {
+    if (!$changed.Count -and !$tocChanged) {
         Write-Output "Already synced. Addon build ID $buildID"
         return
     }
@@ -106,8 +114,20 @@ try {
         }
         throw
     }
+    if ($tocChanged) {
+        # The TOC goes last, after every file it lists is in place.
+        if (Test-Path -LiteralPath $installedToc -PathType Leaf) {
+            Copy-Item -LiteralPath $installedToc -Destination (Join-Path $backup 'MetalWars.toc')
+        }
+        Copy-Item -LiteralPath $sourceToc -Destination $installedToc -Force
+        $changed += 'MetalWars.toc'
+    }
     Write-Output "Synced $($changed -join ', '). Backup: $backup"
-    Write-Output "Ready for /reload. Expected addon build ID in /mw status: $buildID"
+    if ($tocChanged) {
+        Write-Output "Full install done. Start WoW; expected addon build ID in /mw status: $buildID"
+    } else {
+        Write-Output "Ready for /reload. Expected addon build ID in /mw status: $buildID"
+    }
 } finally {
     $mutex.ReleaseMutex()
     $mutex.Dispose()

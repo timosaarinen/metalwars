@@ -148,6 +148,18 @@ most 200 bytes each. The log is saved in `MetalWarsDB` and printed with
 `/mw dump`. A failed refresh clears the text instead of leaving a stale warning
 or timer on screen.
 
+## Quest box
+
+The quest box reads `C_QuestLog` and `C_SuperTrack` [9]. It shows one quest:
+the super-tracked quest, else the last quest named by `QUEST_WATCH_UPDATE` or
+`QUEST_ACCEPTED`, else the first watched quest, else the first quest in the log.
+
+Blizzard's `ObjectiveTrackerFrame` resets its collapsed state on every load. The
+box therefore hides the tracker instead, through a post-hook on `OnShow`. The
+tracker holds secure quest-item buttons, so the box hides or restores it only out
+of combat, and catches up when combat ends. `/mw quest blizzard` keeps the
+tracker visible beside the box.
+
 ## WSG and flag information
 
 `GetInstanceInfo()` exposes the instance ID as its eighth result. Check the
@@ -215,6 +227,10 @@ implied.
   in combat and compare the estimated timer with Blizzard's buff timer. Record
   `/mw status` and `/dump C_Secrets.ShouldAurasBeSecret()` with
   `/dump C_Secrets.ShouldSpellAuraBeSecret(20154)` each time.
+- **Quest box:** accept, progress, complete and abandon quests. Super-track
+  another quest from the map. Check that Blizzard's tracker stays hidden after
+  reloads, Edit Mode and combat, and that quest-item buttons still work after
+  `/mw quest blizzard`.
 - **Flag position:** observe pickup, death/drop, return, capture, and a UI reload
   while carrying. Compare the minimap with Blizzard's map and a known flag
   location. Check that the marker clears when coordinates become unavailable.

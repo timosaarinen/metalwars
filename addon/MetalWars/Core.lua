@@ -107,6 +107,8 @@ function MW:Command(input)
         self.Game:Toggle()
     elseif command == "ring" or command == "range" then
         self.SpellRing:Command(args)
+    elseif command == "quest" then
+        self.QuestBox:Command(args)
     elseif command == "escape" then
         self.EscapePrompt:Command(args)
     elseif command == "map" then
@@ -166,6 +168,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         MW.SpellRing:RefreshSpells()
         MW.EscapePrompt:Init()
         MW:InitPaladinIndicators()
+        MW.QuestBox:Init()
         SLASH_METALWARS1, SLASH_METALWARS2 = "/mw", "/metalwars"
         SlashCmdList.METALWARS = function(text) MW:Command(text) end
         events:UnregisterEvent("ADDON_LOADED")

@@ -12,5 +12,7 @@ Core.lua
 Classes.lua
 HUD.lua
 Escape.lua
+Paladin.lua
+Quest.lua
 Blocks.lua
 Game.lua

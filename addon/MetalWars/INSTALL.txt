@@ -16,6 +16,9 @@ WoW Forever 1.60.1 / Interface 16001
 /mw ring     Toggle the spell ring
 /mw escape   Toggle the crowd-control escape prompt
 /mw escape test [fear|stun]   Preview the escape icon out of combat
+/mw quest    Toggle the active-quest box, which replaces Blizzard's quest tracker
+/mw quest blizzard   Keep or hide Blizzard's tracker beside the box
+/mw quest reset      Reset the quest box position
 /mw reset    Reset the helper panel position
 /mw status   Print client/addon diagnostics
 

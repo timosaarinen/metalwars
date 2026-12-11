@@ -17,7 +17,7 @@ Runtime code lives in `addon/MetalWars`; TOC order is authoritative. Read
   and report the build ID for `/mw status`. Use the running client's install
   path when available and the registered Forever path when it is closed.
   The player can pick up Lua-only updates with `/reload`. If the TOC or file
-  list changes, update the install while WoW is closed and launch it again.
+  list changes, close WoW, run `sync-dev.ps1 -Full`, and launch WoW again.
   A release ZIP alone does not complete local deployment.
 - Live-client validation is pending until someone actually performs and records
   it. A mock API test or successful package build is not in-game validation.

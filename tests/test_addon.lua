@@ -32,6 +32,14 @@ function Frame:RegisterUnitEvent(name, unit) self.events[name] = true; self.unit
 function Frame:UnregisterEvent(name) self.events[name] = nil end
 function Frame:SetText(value) self.text = value end
 function Frame:SetTextHeight(height) self.textHeight = height end
+function Frame:GetStringHeight() return 12 end
+function Frame:HookScript(name, callback)
+    local previous = self.scripts[name]
+    self.scripts[name] = function(...)
+        if previous then previous(...) end
+        callback(...)
+    end
+end
 function Frame:GetHeight() return 800 end
 function Frame:SetTextColor(...) self.color = {...} end
 function Frame:GetFont() return "Fonts\\FRIZQT__.TTF", 20, "" end
@@ -713,6 +721,68 @@ check(auraLabel.text == "" and MW.auraStatus:match("no aura learned"), "aura war
 book = learnedBook
 fire("SPELLS_CHANGED")
 check(auraLabel.text == "AURA", "aura warning did not return with learned auras")
+
+-- Quest box: shows only the active quest and replaces Blizzard's objective tracker out of combat.
+local quests = {
+    [101] = {title = "Kobold Camp Cleanup", objectives = {{text = "Kobold Vermin slain: 3/10", finished = false}}},
+    [102] = {title = "Wolves Across the Border", objectives = {
+        {text = "Tough Wolf Meat: 8/8", finished = true}, {text = "Wolf Fang: 1|2", finished = false}}},
+}
+local questOrder, superTracked = {101, 102}, nil
+C_SuperTrack = {GetSuperTrackedQuestID = function() return superTracked end}
+C_QuestLog = {
+    GetLogIndexForQuestID = function(id) for i, value in ipairs(questOrder) do if value == id then return i end end end,
+    GetNumQuestWatches = function() return 0 end,
+    GetNumQuestLogEntries = function() return #questOrder + 1, #questOrder end,
+    GetInfo = function(i)
+        if i == 1 then return {isHeader = true, title = "Elwynn Forest"} end
+        return {questID = questOrder[i - 1], isHeader = false, isHidden = false}
+    end,
+    GetTitleForQuestID = function(id) return quests[id] and quests[id].title end,
+    GetQuestObjectives = function(id) return quests[id] and quests[id].objectives end,
+    ReadyForTurnIn = function(id) return quests[id] and quests[id].ready or false end,
+    IsComplete = function(id) return quests[id] and quests[id].ready or false end,
+    IsFailed = function() return false end,
+}
+ObjectiveTrackerFrame = frame()
+local box = MW.QuestBox.frame
+state.combat = false
+fire("PLAYER_REGEN_ENABLED")
+fire("PLAYER_ENTERING_WORLD")
+check(box.shown and box.title.text == "Kobold Camp Cleanup" and box.body.text:match("Kobold Vermin slain: 3/10"),
+    "quest box did not show the first quest in the log")
+check(not ObjectiveTrackerFrame.shown, "Blizzard's quest tracker was not hidden")
+fire("QUEST_WATCH_UPDATE", 102)
+check(box.title.text == "Wolves Across the Border" and box.body.text:match("8a8a8a%- Tough Wolf Meat")
+    and box.body.text:match("Wolf Fang: 1||2"), "quest box did not follow the quest that progressed")
+superTracked = 101
+fire("SUPER_TRACKING_CHANGED")
+check(box.title.text == "Kobold Camp Cleanup", "quest box did not follow the super-tracked quest")
+quests[101].ready = true
+fire("QUEST_LOG_UPDATE")
+check(box.body.text:match("Ready to turn in"), "completed quest was not shown as ready")
+ObjectiveTrackerFrame:Show()
+check(not ObjectiveTrackerFrame.shown, "Blizzard re-showed its tracker over the quest box")
+state.combat = true
+fire("PLAYER_REGEN_DISABLED")
+ObjectiveTrackerFrame:Show()
+check(ObjectiveTrackerFrame.shown, "Blizzard's tracker was hidden in combat")
+state.combat = false
+fire("PLAYER_REGEN_ENABLED")
+check(not ObjectiveTrackerFrame.shown, "Blizzard's tracker was not hidden after combat")
+box.scripts.OnDragStop(box)
+check(type(MW.db.quest.x) == "number" and type(MW.db.quest.y) == "number", "quest box position was not saved")
+MW:Command("quest")
+check(not box.shown and ObjectiveTrackerFrame.shown, "turning the quest box off did not restore Blizzard's tracker")
+MW:Command("quest")
+check(box.shown and not ObjectiveTrackerFrame.shown, "turning the quest box on did not replace Blizzard's tracker")
+MW:Command("quest blizzard")
+check(box.shown and ObjectiveTrackerFrame.shown, "/mw quest blizzard did not restore Blizzard's tracker")
+MW:Command("quest blizzard")
+questOrder, superTracked = {}, nil
+MW.QuestBox.lastProgress = nil
+fire("QUEST_REMOVED", 101)
+check(not box.shown, "quest box stayed visible with an empty quest log")
 
 -- The diagnostic log is bounded, ordered oldest first and printable.
 local logged = MW:LogLines()

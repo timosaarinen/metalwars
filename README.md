@@ -29,6 +29,13 @@ A small **WoW Forever** addon with a combat spell ring, a **level-19 Warsong Gul
     | Fire Resistance | Fi | about 8:30 |
     | Sanctity | Sa | about 10 o'clock |
   - In combat, both indicators estimate from your own casts instead of reading restricted aura data.
+- A small translucent, draggable quest box shows only the active quest: its title and objectives, or "Ready to turn in". The active quest is chosen in this order:
+  1. The super-tracked quest.
+  2. The last quest that progressed or was accepted.
+  3. The first watched quest.
+  4. The first quest in the log.
+
+  The box hides Blizzard's objective tracker. The tracker holds secure quest-item buttons, so it is hidden only out of combat.
 - Known-spell checks and the client's own cooldown widgets. Unlearned spells are dimmed. A `?` means the client could not expose a cooldown. Icons do not judge range, resources, stance or whether casting is currently possible.
 - A WSG minimap for your position and your team's flag when the client provides coordinates, with a sample preview outside matches.
 - **Flagstack:** 10×20 board, seven-bag pieces, next/ghost piece, wall kicks, soft/hard drop, score, levels and a saved personal best.
@@ -69,6 +76,9 @@ For updates, replace the old addon folder while WoW is closed. Keep your `WTF` f
 | `/mw ring offset 0 -42` | Move the ring center relative to screen center |
 | `/mw ring reset` | Restore the default ring layout |
 | `/mw blocks` or `/mw game` | Open / close Flagstack |
+| `/mw quest` | Toggle the active-quest box; turning it off restores Blizzard's tracker |
+| `/mw quest blizzard` | Keep or hide Blizzard's tracker while the box is on |
+| `/mw quest reset` | Reset the quest box position |
 | `/mw reset` | Reset the HUD position |
 | `/mw status` | Print client version, interface, class and map diagnostics |
 | `/mw dump [count\|all\|clear]` | Print the last diagnostic log lines (default 40), or clear the log |
@@ -93,6 +103,9 @@ If Lua is unavailable, `python3 -m pip install lupa` and `python3 scripts/check.
 | `Core.lua` | Events, public-state guards, commands and session state |
 | `Classes.lua` | The small warrior/paladin toolkit |
 | `HUD.lua` | WSG panel, native cooldown widgets and Mage target range |
+| `Escape.lua` | Crowd-control escape prompt |
+| `Paladin.lua` | Seal and aura indicators |
+| `Quest.lua` | Active-quest box |
 | `Blocks.lua` | Pure falling-block model, independently testable |
 | `Game.lua` | Game UI and keyboard lifecycle |
 | `docs/` | Static download/install page |
